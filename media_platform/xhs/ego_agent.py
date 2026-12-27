@@ -234,7 +234,6 @@ async def _run_ego_nodejs(script: str, timeout_sec: int = 60) -> Dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         "ego-browser",
         "nodejs",
-        "-",
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
