@@ -251,9 +251,10 @@ async def _run_ego_nodejs(script: str, timeout_sec: int = 60) -> Dict[str, Any]:
     stdout_text = stdout_bytes.decode("utf-8", errors="replace")
     stderr_text = stderr_bytes.decode("utf-8", errors="replace")
 
-    for line in reversed(stdout_text.splitlines()):
-        if line.startswith(_RESULT_PREFIX):
-            raw_json = line[len(_RESULT_PREFIX) :].strip()
+    for line in reversed((stdout_text + "\n" + stderr_text).splitlines()):
+        stripped = line.strip()
+        if stripped.startswith(_RESULT_PREFIX):
+            raw_json = stripped[len(_RESULT_PREFIX) :].strip()
             return json.loads(raw_json)
 
     raise RuntimeError(
