@@ -124,7 +124,7 @@ const page = task.page("p1");
 await page.goto(SEARCH_URL);
 await page.evaluate(HOOK_JS);
 await page.waitForFunction(
-  () => document.querySelectorAll('section.note-item, a[href*="/explore/"]').length > 0
+  () => document.querySelectorAll('section.note-item img, section.note-item a.cover').length > 0
      || document.body.innerText.includes("登录后查看更多")
      || document.body.innerText.includes("安全限制")
      || document.body.innerText.includes("滑动验证"),
@@ -140,17 +140,27 @@ const result = await page.evaluate((limit) => {{
 
   const cards = [];
   const seen = new Set();
-  const nodes = document.querySelectorAll('section.note-item, a[href*="/explore/"]');
-  for (let i = 0; i < nodes.length && cards.length < limit; i++) {{
-    const el = nodes[i];
-    const link = el.tagName === "A" ? el : el.querySelector('a.cover, a[href*="/explore/"]');
+  const isVisible = (node) => {{
+    if (!node) return false;
+    const r = node.getBoundingClientRect();
+    return r.width > 5 && r.height > 5;
+  }};
+  const items = document.querySelectorAll("section.note-item");
+  for (let i = 0; i < items.length && cards.length < limit; i++) {{
+    const cardEl = items[i];
+    const link = cardEl.querySelector('a.cover, a[href*="/explore/"]');
     const href = link?.getAttribute("href") || "";
     const match = href.match(/\\/explore\\/([a-zA-Z0-9]+)/);
     if (!match) continue;
     const noteId = match[1];
     if (seen.has(noteId)) continue;
+
+    const img = cardEl.querySelector("img");
+    const clickTarget = isVisible(img) ? img : (isVisible(link) ? link : (isVisible(cardEl) ? cardEl : null));
+    if (!clickTarget) continue;
+
     seen.add(noteId);
-    el.setAttribute("data-mc-note-id", noteId);
+    clickTarget.setAttribute("data-mc-note-id", noteId);
     cards.push({{ note_id: noteId, href }});
   }}
 
@@ -175,9 +185,18 @@ await page.evaluate(HOOK_JS);
 await page.evaluate(() => {{ window.__mc_captured = []; }});
 
 const prep = await page.evaluate((nid) => {{
-  const target = document.querySelector(`[data-mc-note-id="${{nid}}"]`)
-    || document.querySelector(`a[href*="/explore/${{nid}}"]`);
+  const isVisible = (el) => {{
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 10 && r.height > 10;
+  }};
+  const candidates = [
+    document.querySelector(`[data-mc-note-id="${{nid}}"]`),
+    ...document.querySelectorAll(`a[href*="/explore/${{nid}}"]`),
+  ];
+  let target = candidates.find((el) => isVisible(el));
   if (!target) return {{ found: false }};
+
   target.scrollIntoView({{ behavior: "smooth", block: "center" }});
   target.setAttribute("data-mc-active", nid);
   return {{ found: true }};
@@ -210,8 +229,9 @@ if (!prep.found) {{
     return {{ found: true, noteId: nid, loginRequired, hitRisk, captured, html }};
   }}, NOTE_ID);
 
-  // 关闭详情弹窗回到搜索流
+  // 关闭详情弹窗回到搜索流并等待动画退去
   await page.keyboard.press("Escape").catch(() => {{}});
+  await page.waitForTimeout(400);
   console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(detail));
 }}
 """
