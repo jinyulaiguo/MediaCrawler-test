@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional
 import config
 from media_platform.xhs.ingest import ingest_xhs_payload
 from tools import utils
+from tools.async_file_writer import AsyncFileWriter
+from var import source_keyword_var
 
 _RESULT_PREFIX = "__MC_RESULT__:"
 
@@ -82,6 +84,12 @@ class XhsEgoAgentConfig:
     enable_sub_comments: bool = True
     enable_media: bool = False
     max_comment_scrolls: int = 0
+    sort_type: str = "general"
+    note_type: str = "all"
+    publish_time: str = "all"
+    search_scope: str = "all"
+    location: str = "all"
+    skip_existing: bool = True
 
 
 @dataclass
@@ -102,15 +110,52 @@ class XhsEgoAgentReport:
         return asdict(self)
 
 
-def _build_search_round_script(space_name: str, keyword: str, max_notes: int) -> str:
-    """构造第一轮脚本：打开搜索页、检查登录/风控、注入捕获器并返回可见卡片列表。"""
+def _resolve_filter_targets(cfg: Optional[XhsEgoAgentConfig]) -> List[Dict[str, str]]:
+    """Convert config filter codes into ordered (group_title, label) DOM click pairs."""
+    if not cfg:
+        return []
+    targets: List[Dict[str, str]] = []
+    sort_map = {
+        "general": "综合",
+        "time_descending": "最新",
+        "popularity_descending": "最多点赞",
+        "comment_descending": "最多评论",
+        "collect_descending": "最多收藏",
+    }
+    note_map = {"all": "不限", "video": "视频", "image": "图文"}
+    time_map = {"all": "不限", "day": "一天内", "week": "一周内", "half_year": "半年内"}
+    scope_map = {"all": "不限", "viewed": "已看过", "unviewed": "未看过", "following": "已关注"}
+    loc_map = {"all": "不限", "same_city": "同城", "nearby": "附近"}
+
+    if cfg.sort_type and cfg.sort_type != "general":
+        targets.append({"group": "排序依据", "label": sort_map.get(cfg.sort_type, "综合")})
+    if cfg.note_type and cfg.note_type != "all":
+        targets.append({"group": "笔记类型", "label": note_map.get(cfg.note_type, "不限")})
+    if cfg.publish_time and cfg.publish_time != "all":
+        targets.append({"group": "发布时间", "label": time_map.get(cfg.publish_time, "不限")})
+    if cfg.search_scope and cfg.search_scope != "all":
+        targets.append({"group": "搜索范围", "label": scope_map.get(cfg.search_scope, "不限")})
+    if cfg.location and cfg.location != "all":
+        targets.append({"group": "位置距离", "label": loc_map.get(cfg.location, "不限")})
+    return targets
+
+
+def _build_search_round_script(
+    space_name: str,
+    keyword: str,
+    max_notes: int,
+    filter_targets: Optional[List[Dict[str, str]]] = None,
+) -> str:
+    """构造第一轮脚本：打开搜索页、按需点击筛选面板、检查登录/风控并返回可见卡片列表。"""
     encoded_kw = urllib.parse.quote(keyword)
     search_url = f"https://www.xiaohongshu.com/search_result?keyword={encoded_kw}&source=web_search_result_notes"
+    targets = filter_targets or []
     return f"""
 const SPACE = {json.dumps(space_name)};
 const SEARCH_URL = {json.dumps(search_url)};
 const MAX_NOTES = {int(max_notes)};
 const HOOK_JS = {json.dumps(_HOOK_INSTALL_JS)};
+const FILTER_TARGETS = {json.dumps(targets, ensure_ascii=False)};
 
 const existing = (await listTaskSpaces()).find((s) => s.name === SPACE);
 const task = !existing
@@ -132,6 +177,45 @@ await page.waitForFunction(
   undefined,
   {{ timeout: 12000 }}
 ).catch(() => {{}});
+
+if (FILTER_TARGETS.length > 0) {{
+  const opened = await page.evaluate(() => {{
+    const candidates = [...document.querySelectorAll("button, div, span")];
+    const btn = candidates.find((el) => (el.innerText || "").trim() === "筛选");
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }});
+  if (opened) {{
+    await page.waitForTimeout(450);
+    await page.evaluate(() => {{ window.__mc_captured = []; }});
+    await page.evaluate((targets) => {{
+      const allNodes = [...document.querySelectorAll("div, span, button")];
+      for (const item of targets) {{
+        const header = allNodes.find((el) => (el.innerText || "").trim() === item.group);
+        const scopeRoot = header?.parentElement || document.body;
+        const opt = [...scopeRoot.querySelectorAll("span, button, div, a")]
+          .find((el) => (el.innerText || "").trim() === item.label);
+        if (opt) opt.click();
+      }}
+    }}, FILTER_TARGETS);
+
+    await page.waitForFunction(
+      () => Array.isArray(window.__mc_captured)
+         && window.__mc_captured.some((c) => c?.url?.includes("/v1/search/notes")),
+      undefined,
+      {{ timeout: 6000 }}
+    ).catch(() => {{}});
+    await page.waitForTimeout(500);
+
+    await page.evaluate(() => {{
+      const closeBtn = [...document.querySelectorAll("button, div, span")]
+        .find((el) => (el.innerText || "").trim() === "收起");
+      if (closeBtn) closeBtn.click();
+    }});
+    await page.waitForTimeout(300);
+  }}
+}}
 
 const result = await page.evaluate((limit) => {{
   const text = document.body?.innerText || "";
@@ -199,6 +283,12 @@ await page.evaluate(HOOK_JS);
 await page.evaluate(() => {{ window.__mc_captured = []; }});
 
 const prep = await page.evaluate((nid) => {{
+  // 若上一轮详情弹窗未彻底关闭，先尝试关闭
+  const mask = document.querySelector(".note-detail-mask, #noteContainer, .note-container");
+  if (mask) {{
+    const closeBtn = document.querySelector(".close-circle, .close-box, .note-detail-mask .close");
+    if (closeBtn) closeBtn.click();
+  }}
   const isVisible = (el) => {{
     if (!el) return false;
     const r = el.getBoundingClientRect();
@@ -209,7 +299,12 @@ const prep = await page.evaluate((nid) => {{
     ...document.querySelectorAll(`a[href*="/explore/${{nid}}"]`),
   ];
   let target = candidates.find((el) => isVisible(el));
-  if (!target) return {{ found: false }};
+  if (!target) {{
+    // 尝试从所有 note-item 链接中匹配
+    const fallback = [...document.querySelectorAll(`section.note-item a[href*="/explore/${{nid}}"]`)];
+    target = fallback.find((el) => el.getBoundingClientRect().width > 0) || null;
+  }}
+  if (!target) return {{ found: false, url: location.href }};
 
   target.scrollIntoView({{ behavior: "smooth", block: "center" }});
   target.setAttribute("data-mc-active", nid);
@@ -259,9 +354,23 @@ if (!prep.found) {{
     return {{ found: true, noteId: nid, loginRequired, hitRisk, captured, html }};
   }}, NOTE_ID);
 
-  // 关闭详情弹窗回到搜索流并等待动画退去
+  // 关闭详情弹窗或返回搜索流并等待还原
+  await page.evaluate(() => {{
+    const closeBtn = document.querySelector(".close-circle, .close-box, .note-detail-mask .close, [aria-label='关闭']");
+    if (closeBtn) closeBtn.click();
+  }}).catch(() => {{}});
   await page.keyboard.press("Escape").catch(() => {{}});
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(350);
+  const onSearchPage = await page.evaluate(() => location.pathname.startsWith("/search"));
+  if (!onSearchPage) {{
+    await page.goBack().catch(() => {{}});
+    await page.waitForFunction(
+      () => document.querySelectorAll("section.note-item").length > 0,
+      undefined,
+      {{ timeout: 8000 }}
+    ).catch(() => {{}});
+  }}
+  await page.waitForTimeout(300);
   console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(detail));
 }}
 """
@@ -366,9 +475,21 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                 break
 
             remaining = cfg.max_notes - report.notes_visited
+            existing_ids: set[str] = set()
+            effective_save = cfg.save_option or config.SAVE_DATA_OPTION
+            if cfg.skip_existing and effective_save in ("jsonl", "json", "csv"):
+                tok = source_keyword_var.set(keyword)
+                try:
+                    writer = AsyncFileWriter(platform="xhs", crawler_type="search")
+                    existing_ids = writer.get_existing_raw_ids(effective_save, "contents")
+                finally:
+                    source_keyword_var.reset(tok)
+
+            card_fetch_limit = max(remaining, remaining + len(existing_ids)) if cfg.skip_existing else remaining
             utils.logger.info(f"[xhs.ego_agent] 开始检索关键词: {keyword}, 剩余目标条数: {remaining}")
+            filter_targets = _resolve_filter_targets(cfg)
             search_res = await _run_ego_nodejs(
-                _build_search_round_script(cfg.space_name, keyword, remaining)
+                _build_search_round_script(cfg.space_name, keyword, card_fetch_limit, filter_targets=filter_targets)
             )
             report.keywords_processed += 1
 
@@ -399,6 +520,10 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                     break
 
                 note_id = card["note_id"]
+                if cfg.skip_existing and note_id in existing_ids:
+                    utils.logger.info(f"[xhs.ego_agent] 笔记 {note_id} 今日已采集，跳过点击")
+                    continue
+
                 card_xsec_token = card.get("xsec_token") or None
                 delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
                 utils.logger.info(f"[xhs.ego_agent] 等待 {delay:.2f}s 后打开笔记 {note_id}")
@@ -417,6 +542,7 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                     continue
 
                 report.notes_visited += 1
+                existing_ids.add(note_id)
 
                 if detail_res.get("loginRequired"):
                     report.status = "login_required"

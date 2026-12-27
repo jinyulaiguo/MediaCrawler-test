@@ -1,5 +1,15 @@
 import axios from 'axios'
 
+import type {
+  CrawlerConfig,
+  CrawlerStatus,
+  CrawlerTask,
+  LogEntry,
+  DataFile,
+  Platform,
+  ConfigOption,
+} from '@/types/crawler'
+
 const api = axios.create({
   baseURL: '/api',
   timeout: 30000,
@@ -8,44 +18,14 @@ const api = axios.create({
   },
 })
 
-// Types
-export interface CrawlerConfig {
-  platform: string
-  login_type: string
-  crawler_type: string
-  keywords: string
-  start_page: number
-  enable_comments: boolean
-  enable_sub_comments: boolean
-  enable_media: boolean
-  save_option: string
-  cookies: string
-  headless: boolean
-}
-
-export interface CrawlerStatus {
-  status: 'idle' | 'running' | 'stopping' | 'error'
-  platform: string | null
-  crawler_type: string | null
-  started_at: string | null
-  error_message: string | null
-}
-
-export interface LogEntry {
-  id: number
-  timestamp: string
-  level: 'info' | 'warning' | 'error' | 'success' | 'debug'
-  message: string
-}
-
-export interface DataFile {
-  name: string
-  path: string
-  platform?: string
-  size: number
-  modified_at: number
-  record_count: number | null
-  type: string
+export type {
+  CrawlerConfig,
+  CrawlerStatus,
+  CrawlerTask,
+  LogEntry,
+  DataFile,
+  Platform,
+  ConfigOption,
 }
 
 export interface FilePreviewResponse {
@@ -56,23 +36,20 @@ export interface FilePreviewResponse {
   columns?: string[]
 }
 
-export interface Platform {
-  value: string
-  label: string
-  icon: string
-}
-
-export interface ConfigOption {
-  value: string
-  label: string
-}
-
 // API functions
 export const crawlerApi = {
-  start: (config: CrawlerConfig) => api.post('/crawler/start', config),
-  stop: () => api.post('/crawler/stop'),
+  start: (config: CrawlerConfig) =>
+    api.post<{ status: string; message: string; tasks: CrawlerTask[] }>('/crawler/start', config),
+  stop: (taskId?: string) =>
+    api.post('/crawler/stop', null, { params: taskId ? { task_id: taskId } : undefined }),
   getStatus: () => api.get<CrawlerStatus>('/crawler/status'),
-  getLogs: (limit = 100) => api.get<{ logs: LogEntry[] }>('/crawler/logs', { params: { limit } }),
+  getLogs: (limit = 100, taskId?: string) =>
+    api.get<{ logs: LogEntry[] }>('/crawler/logs', { params: { limit, task_id: taskId } }),
+  getTasks: (limit = 100) =>
+    api.get<{ tasks: CrawlerTask[] }>('/crawler/tasks', { params: { limit } }),
+  startTask: (taskId: string) =>
+    api.post<{ status: string; task: CrawlerTask }>(`/crawler/tasks/${taskId}/start`),
+  deleteTask: (taskId: string) => api.delete(`/crawler/tasks/${taskId}`),
 }
 
 export const dataApi = {

@@ -10,18 +10,24 @@ export function Terminal() {
   const { t } = useTranslation('terminal')
   const [isCollapsed, setIsCollapsed] = useState(false)
   const logs = useCrawlerStore((state) => state.logs)
+  const selectedTaskId = useCrawlerStore((state) => state.selectedTaskId)
+  const setSelectedTaskId = useCrawlerStore((state) => state.setSelectedTaskId)
   const clearLogs = useCrawlerStore((state) => state.clearLogs)
   const restoreLogs = useCrawlerStore((state) => state.restoreLogs)
   const clearedAfterLogId = useCrawlerStore((state) => state.clearedAfterLogId)
   const status = useCrawlerStore((state) => state.status)
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  const visibleLogs = selectedTaskId
+    ? logs.filter((item) => item.task_id === selectedTaskId)
+    : logs
+
   // Auto scroll to bottom
   useEffect(() => {
     if (scrollRef.current && !isCollapsed) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
-  }, [logs, isCollapsed])
+  }, [visibleLogs, isCollapsed])
 
   return (
     <div className={`flex flex-col rounded-lg overflow-hidden transition-all duration-300 border border-cyber-border-subtle bg-[#0d1117] ${isCollapsed ? 'h-12' : 'h-full'}`}>
@@ -37,12 +43,21 @@ export function Terminal() {
           <span className="text-xs text-[#8b949e] font-mono tracking-wider">
             {t('header.title')}
           </span>
+          {selectedTaskId && (
+            <button
+              type="button"
+              onClick={() => setSelectedTaskId(null)}
+              className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#00ffff]/10 text-[#00ffff] border border-[#00ffff]/30 hover:bg-[#00ffff]/20"
+            >
+              筛选任务 #{selectedTaskId} ×
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
           {/* Log count & status */}
           <div className="flex items-center gap-3 text-xs font-mono">
-            <span className="text-[#8b949e]">{t('header.entries', { count: logs.length })}</span>
+            <span className="text-[#8b949e]">{t('header.entries', { count: visibleLogs.length })}</span>
             {status === 'running' && (
               <div className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 bg-cyber-neon-green rounded-full shadow-glow-green-sm animate-pulse-fast" />
@@ -103,7 +118,7 @@ export function Terminal() {
             className="flex-1 overflow-auto p-4 font-mono text-sm terminal-scroll bg-[#0d1117] min-h-0"
           >
             {/* ASCII Art Banner when empty */}
-            {logs.length === 0 ? (
+            {visibleLogs.length === 0 ? (
               <div className="space-y-4">
                 <pre className="text-cyber-neon-cyan/70 text-xs leading-tight">
 {`  ╔══════════════════════════════════════════════════════╗
@@ -123,7 +138,7 @@ export function Terminal() {
               </div>
             ) : (
               <div className="space-y-0.5">
-                {logs.map((log) => (
+                {visibleLogs.map((log) => (
                   <TerminalLine key={log.id} log={log} />
                 ))}
               </div>

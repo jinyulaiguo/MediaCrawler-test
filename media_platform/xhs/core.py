@@ -50,7 +50,7 @@ from .exception import (
     NoteNotFoundError,
     PlatformAccessError,
 )
-from .field import SearchSortType
+from .field import SearchNoteType, SearchSortType
 from .help import parse_note_info_from_note_url, parse_creator_info_from_url, get_search_id
 from .login import XiaoHongShuLogin
 
@@ -156,11 +156,36 @@ class XiaoHongShuCrawler(AbstractCrawler):
                     utils.logger.info(f"[XiaoHongShuCrawler.search] search Xiaohongshu keyword: {keyword}, page: {page}")
                     note_ids: List[str] = []
                     xsec_tokens: List[str] = []
+                    sort_enum = SearchSortType(config.SORT_TYPE) if config.SORT_TYPE else SearchSortType.GENERAL
+                    note_type_val = getattr(config, "XHS_NOTE_TYPE", "all")
+                    note_type_enum = {
+                        "video": SearchNoteType.VIDEO,
+                        "image": SearchNoteType.IMAGE,
+                    }.get(note_type_val, SearchNoteType.ALL)
+                    publish_time_val = getattr(config, "XHS_PUBLISH_TIME", "all")
+                    search_scope_val = getattr(config, "XHS_SEARCH_SCOPE", "all")
+                    location_val = getattr(config, "XHS_LOCATION", "all")
+                    has_extra_filters = any(
+                        v != "all" for v in (note_type_val, publish_time_val, search_scope_val, location_val)
+                    )
+                    filters = (
+                        self.xhs_client.build_search_filters(
+                            sort_type=sort_enum.value,
+                            note_type=note_type_val,
+                            publish_time=publish_time_val,
+                            search_scope=search_scope_val,
+                            location=location_val,
+                        )
+                        if has_extra_filters
+                        else None
+                    )
                     notes_res = await self.xhs_client.get_note_by_keyword(
                         keyword=keyword,
                         search_id=search_id,
                         page=page,
-                        sort=(SearchSortType(config.SORT_TYPE) if config.SORT_TYPE != "" else SearchSortType.GENERAL),
+                        sort=sort_enum,
+                        note_type=note_type_enum,
+                        filters=filters,
                     )
                     utils.logger.info(f"[XiaoHongShuCrawler.search] Search notes response: {notes_res}")
                     if not notes_res or not notes_res.get("has_more", False):

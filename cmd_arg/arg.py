@@ -341,6 +341,26 @@ async def parse_cmd(argv: Optional[Sequence[str]] = None):
                 rich_help_panel="Proxy Configuration",
             ),
         ] = config.STATIC_PROXY_URL,
+        sort_type: Annotated[
+            str,
+            typer.Option("--sort_type", help="XHS search sort type"),
+        ] = config.SORT_TYPE,
+        xhs_note_type: Annotated[
+            str,
+            typer.Option("--xhs_note_type", help="XHS search note type filter: all | video | image"),
+        ] = config.XHS_NOTE_TYPE,
+        xhs_publish_time: Annotated[
+            str,
+            typer.Option("--xhs_publish_time", help="XHS search publish time filter: all | day | week | half_year"),
+        ] = config.XHS_PUBLISH_TIME,
+        xhs_search_scope: Annotated[
+            str,
+            typer.Option("--xhs_search_scope", help="XHS search scope filter: all | viewed | unviewed | following"),
+        ] = config.XHS_SEARCH_SCOPE,
+        xhs_location: Annotated[
+            str,
+            typer.Option("--xhs_location", help="XHS search location filter: all | same_city | nearby"),
+        ] = config.XHS_LOCATION,
     ) -> SimpleNamespace:
         """MediaCrawler 命令行入口"""
 
@@ -376,6 +396,11 @@ async def parse_cmd(argv: Optional[Sequence[str]] = None):
         config.IP_PROXY_POOL_COUNT = ip_proxy_pool_count
         config.IP_PROXY_PROVIDER_NAME = ip_proxy_provider_name
         config.STATIC_PROXY_URL = static_proxy_url
+        config.SORT_TYPE = sort_type
+        config.XHS_NOTE_TYPE = xhs_note_type
+        config.XHS_PUBLISH_TIME = xhs_publish_time
+        config.XHS_SEARCH_SCOPE = xhs_search_scope
+        config.XHS_LOCATION = xhs_location
 
         # Set platform-specific ID lists for detail/creator mode
         if specified_id_list:

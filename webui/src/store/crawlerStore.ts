@@ -7,6 +7,10 @@ interface CrawlerState {
   platform: string | null
   crawlerType: string | null
   startedAt: string | null
+  runningCount: number
+  queuedCount: number
+  runningPlatforms: string[]
+  selectedTaskId: string | null
 
   // Logs
   logs: LogEntry[]
@@ -17,7 +21,16 @@ interface CrawlerState {
 
   // Actions
   setStatus: (status: CrawlerState['status']) => void
-  setRunningInfo: (platform: string | null, crawlerType: string | null, startedAt: string | null) => void
+  setRunningInfo: (
+    platform: string | null,
+    crawlerType: string | null,
+    startedAt: string | null,
+    runningCount?: number,
+    queuedCount?: number,
+    runningPlatforms?: string[]
+  ) => void
+  setSelectedTaskId: (taskId: string | null) => void
+  togglePlatform: (platform: string) => void
   addLog: (log: LogEntry) => void
   setLogs: (logs: LogEntry[]) => void
   clearLogs: () => void
@@ -48,6 +61,8 @@ function saveClearedLogIdToStorage(id: number | null): void {
 
 const defaultConfig: CrawlerConfig = {
   platform: 'xhs',
+  platforms: ['xhs'],
+  engine: 'native',
   login_type: 'qrcode',
   crawler_type: 'search',
   keywords: '',
@@ -57,9 +72,14 @@ const defaultConfig: CrawlerConfig = {
   enable_comments: true,
   enable_sub_comments: false,
   enable_media: false,
-  save_option: 'json',
+  save_option: 'jsonl',
   cookies: '',
   headless: false,
+  xhs_sort_type: 'general',
+  xhs_note_type: 'all',
+  xhs_publish_time: 'all',
+  xhs_search_scope: 'all',
+  xhs_location: 'all',
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -67,6 +87,10 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
   platform: null,
   crawlerType: null,
   startedAt: null,
+  runningCount: 0,
+  queuedCount: 0,
+  runningPlatforms: [],
+  selectedTaskId: null,
   logs: [],
   clearedAfterLogId: getClearedLogIdFromStorage(), // 从 localStorage 初始化
   config: defaultConfig,
@@ -83,8 +107,15 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
     }
   },
 
-  setRunningInfo: (platform, crawlerType, startedAt) => {
-    set({ platform, crawlerType, startedAt })
+  setRunningInfo: (
+    platform,
+    crawlerType,
+    startedAt,
+    runningCount = 0,
+    queuedCount = 0,
+    runningPlatforms = []
+  ) => {
+    set({ platform, crawlerType, startedAt, runningCount, queuedCount, runningPlatforms })
     // 当设置新的运行信息时，也清除之前的清除标记
     if (startedAt !== null) {
       const currentClearedId = get().clearedAfterLogId
@@ -94,6 +125,25 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
       }
     }
   },
+
+  setSelectedTaskId: (taskId) => set({ selectedTaskId: taskId }),
+
+  togglePlatform: (platform) =>
+    set((state) => {
+      const current = state.config.platforms || [state.config.platform]
+      const exists = current.includes(platform)
+      let next = exists ? current.filter((p) => p !== platform) : [...current, platform]
+      if (next.length === 0) {
+        next = [platform]
+      }
+      return {
+        config: {
+          ...state.config,
+          platforms: next,
+          platform: next[0],
+        },
+      }
+    }),
 
   addLog: (log) => {
     const { clearedAfterLogId, logs } = get()

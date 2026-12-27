@@ -17,7 +17,7 @@
 # 使用本代码即表示您同意遵守上述原则和LICENSE中的所有条款。
 
 from enum import Enum
-from typing import Optional, Literal
+from typing import Optional, Literal, List
 from pydantic import BaseModel, Field
 
 
@@ -60,9 +60,17 @@ class SaveDataOptionEnum(str, Enum):
     EXCEL = "excel"
 
 
+class EngineEnum(str, Enum):
+    """Crawler execution engine"""
+    NATIVE = "native"
+    EGO_LITE = "ego_lite"
+
+
 class CrawlerStartRequest(BaseModel):
     """Crawler start request"""
-    platform: PlatformEnum
+    platform: Optional[PlatformEnum] = None
+    platforms: Optional[List[PlatformEnum]] = None
+    engine: EngineEnum = EngineEnum.NATIVE
     login_type: LoginTypeEnum = LoginTypeEnum.QRCODE
     crawler_type: CrawlerTypeEnum = CrawlerTypeEnum.SEARCH
     keywords: str = ""  # Keywords for search mode
@@ -77,6 +85,22 @@ class CrawlerStartRequest(BaseModel):
     headless: bool = False
     max_notes_count: Optional[int] = Field(default=None, ge=1, le=MAX_API_LIMIT_COUNT)
     max_comments_count: Optional[int] = Field(default=None, ge=1, le=MAX_API_LIMIT_COUNT)
+    xhs_sort_type: str = "general"
+    xhs_note_type: str = "all"
+    xhs_publish_time: str = "all"
+    xhs_search_scope: str = "all"
+    xhs_location: str = "all"
+
+    def resolved_platforms(self) -> List[PlatformEnum]:
+        """Return deduplicated ordered platform list."""
+        raw = self.platforms if self.platforms else ([self.platform] if self.platform else [PlatformEnum.XHS])
+        seen = set()
+        result: List[PlatformEnum] = []
+        for item in raw:
+            if item not in seen:
+                seen.add(item)
+                result.append(item)
+        return result
 
 
 class CrawlerStatusResponse(BaseModel):
@@ -86,6 +110,9 @@ class CrawlerStatusResponse(BaseModel):
     crawler_type: Optional[str] = None
     started_at: Optional[str] = None
     error_message: Optional[str] = None
+    running_count: int = 0
+    queued_count: int = 0
+    running_platforms: List[str] = Field(default_factory=list)
 
 
 class LogEntry(BaseModel):
@@ -94,6 +121,8 @@ class LogEntry(BaseModel):
     timestamp: str
     level: Literal["info", "warning", "error", "success", "debug"]
     message: str
+    task_id: Optional[str] = None
+    platform: Optional[str] = None
 
 
 class DataFileInfo(BaseModel):

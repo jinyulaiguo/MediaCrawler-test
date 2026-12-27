@@ -141,8 +141,9 @@ async def websocket_status(websocket: WebSocket):
 
     try:
         while True:
-            # Send status every second
+            # Send aggregated status + persisted task snapshot every second
             status = crawler_manager.get_status()
+            status["tasks"] = crawler_manager.list_tasks(limit=50)
             await websocket.send_json(status)
             await asyncio.sleep(1)
     except WebSocketDisconnect:

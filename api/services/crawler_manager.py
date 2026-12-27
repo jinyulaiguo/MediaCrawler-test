@@ -17,201 +17,421 @@
 # 使用本代码即表示您同意遵守上述原则和LICENSE中的所有条款。
 
 import asyncio
-import subprocess
-import signal
 import os
-from typing import Optional, List
+import signal
+import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from ..schemas import CrawlerStartRequest, LogEntry
+from ..schemas import CrawlerStartRequest, EngineEnum, LogEntry, PlatformEnum
+from .task_store import TaskStore
+
+SUPPORTED_EGO_LITE_PLATFORMS = {PlatformEnum.XHS.value}
 
 
 class CrawlerManager:
-    """Crawler process manager"""
+    """Multi-platform parallel, per-platform queued crawler task manager."""
 
-    def __init__(self):
+    def __init__(self, task_store: Optional[TaskStore] = None):
         self._lock = asyncio.Lock()
-        self.process: Optional[subprocess.Popen] = None
-        self.status = "idle"
-        self.started_at: Optional[datetime] = None
-        self.current_config: Optional[CrawlerStartRequest] = None
+        self.task_store = task_store or TaskStore()
+        self._project_root = Path(__file__).parent.parent.parent
+
+        self._platform_queues: Dict[str, List[str]] = {}
+        self._platform_running: Dict[str, Optional[str]] = {}
+        self._processes: Dict[str, subprocess.Popen] = {}
+        self._read_tasks: Dict[str, asyncio.Task] = {}
+        self._task_logs: Dict[str, List[LogEntry]] = {}
+
         self._log_id = 0
         self._logs: List[LogEntry] = []
-        self._read_task: Optional[asyncio.Task] = None
-        # Project root directory
-        self._project_root = Path(__file__).parent.parent.parent
-        # Log queue - for pushing to WebSocket
         self._log_queue: Optional[asyncio.Queue] = None
+
+    @property
+    def process(self) -> Optional[subprocess.Popen]:
+        """Compatibility helper returning any currently active subprocess."""
+        for proc in self._processes.values():
+            if proc.poll() is None:
+                return proc
+        return None
 
     @property
     def logs(self) -> List[LogEntry]:
         return self._logs
 
+    def get_logs(self, task_id: Optional[str] = None, limit: int = 100) -> List[LogEntry]:
+        source = self._task_logs.get(task_id, []) if task_id else self._logs
+        return source[-limit:] if limit > 0 else list(source)
+
     def get_log_queue(self) -> asyncio.Queue:
-        """Get or create log queue"""
         if self._log_queue is None:
             self._log_queue = asyncio.Queue()
         return self._log_queue
 
-    def _create_log_entry(self, message: str, level: str = "info") -> LogEntry:
-        """Create log entry"""
+    def _create_log_entry(
+        self,
+        message: str,
+        level: str = "info",
+        task_id: Optional[str] = None,
+        platform: Optional[str] = None,
+    ) -> LogEntry:
         self._log_id += 1
         entry = LogEntry(
             id=self._log_id,
             timestamp=datetime.now().strftime("%H:%M:%S"),
-            level=level,
-            message=message
+            level=level,  # type: ignore[arg-type]
+            message=message,
+            task_id=task_id,
+            platform=platform,
         )
         self._logs.append(entry)
-        # Keep last 500 logs
         if len(self._logs) > 500:
             self._logs = self._logs[-500:]
+
+        if task_id:
+            bucket = self._task_logs.setdefault(task_id, [])
+            bucket.append(entry)
+            if len(bucket) > 500:
+                self._task_logs[task_id] = bucket[-500:]
         return entry
 
-    async def _push_log(self, entry: LogEntry):
-        """Push log to queue"""
+    async def _push_log(self, entry: LogEntry) -> None:
         if self._log_queue is not None:
             try:
                 self._log_queue.put_nowait(entry)
             except asyncio.QueueFull:
                 pass
 
-    def _parse_log_level(self, line: str) -> str:
-        """Parse log level"""
+    async def _emit_log(
+        self,
+        message: str,
+        level: str = "info",
+        task_id: Optional[str] = None,
+        platform: Optional[str] = None,
+    ) -> None:
+        entry = self._create_log_entry(message, level=level, task_id=task_id, platform=platform)
+        await self._push_log(entry)
+
+    @staticmethod
+    def _parse_log_level(line: str) -> str:
         line_upper = line.upper()
         if "ERROR" in line_upper or "FAILED" in line_upper:
             return "error"
-        elif "WARNING" in line_upper or "WARN" in line_upper:
+        if "WARNING" in line_upper or "WARN" in line_upper:
             return "warning"
-        elif "SUCCESS" in line_upper or "完成" in line or "成功" in line:
+        if "SUCCESS" in line_upper or "完成" in line or "成功" in line:
             return "success"
-        elif "DEBUG" in line_upper:
+        if "DEBUG" in line_upper:
             return "debug"
         return "info"
 
-    async def start(self, config: CrawlerStartRequest) -> bool:
-        """Start crawler process"""
+    async def submit_tasks(self, config: CrawlerStartRequest) -> List[Dict[str, Any]]:
+        """Split multi-platform request into per-platform queued tasks and dispatch."""
+        platforms = config.resolved_platforms()
+        created: List[Dict[str, Any]] = []
+
         async with self._lock:
-            if self.process and self.process.poll() is None:
-                return False
-
-            # Clear old logs
-            self._logs = []
-            self._log_id = 0
-
-            # Clear pending queue (don't replace object to avoid WebSocket broadcast coroutine holding old queue reference)
             if self._log_queue is None:
                 self._log_queue = asyncio.Queue()
-            else:
-                try:
-                    while True:
-                        self._log_queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
 
-            # Build command line arguments
-            cmd = self._build_command(config)
-
-            # Log start information
-            entry = self._create_log_entry(f"Starting crawler: {' '.join(cmd)}", "info")
-            await self._push_log(entry)
-
-            try:
-                # Start subprocess
-                self.process = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding='utf-8',
-                    bufsize=1,
-                    cwd=str(self._project_root),
-                    env={**os.environ, "PYTHONUNBUFFERED": "1"}
+            for plat in platforms:
+                per_cfg = config.model_copy(update={"platform": plat, "platforms": [plat]})
+                task = self.task_store.create_task(
+                    platform=plat.value,
+                    engine=per_cfg.engine.value,
+                    crawler_type=per_cfg.crawler_type.value,
+                    keywords=per_cfg.keywords or per_cfg.specified_ids or per_cfg.creator_ids or "",
+                    config=per_cfg.model_dump(mode="json"),
+                    status="queued",
                 )
-
-                self.status = "running"
-                self.started_at = datetime.now()
-                self.current_config = config
-
-                entry = self._create_log_entry(
-                    f"Crawler started on platform: {config.platform.value}, type: {config.crawler_type.value}",
-                    "success"
+                task_id = task["id"]
+                self._platform_queues.setdefault(plat.value, []).append(task_id)
+                await self._emit_log(
+                    f"[{plat.value}] 任务已加入队列 ({per_cfg.engine.value}): {task_id}",
+                    level="info",
+                    task_id=task_id,
+                    platform=plat.value,
                 )
-                await self._push_log(entry)
+                await self._dispatch_platform_locked(plat.value)
+                latest = self.task_store.get_task(task_id)
+                created.append(latest or task)
 
-                # Start log reading task
-                self._read_task = asyncio.create_task(self._read_output())
+        return created
 
-                return True
-            except Exception as e:
-                self.status = "error"
-                entry = self._create_log_entry(f"Failed to start crawler: {str(e)}", "error")
-                await self._push_log(entry)
-                return False
+    async def start(self, config: CrawlerStartRequest) -> bool:
+        """Backward-compatible single-call start wrapper."""
+        tasks = await self.submit_tasks(config)
+        return len(tasks) > 0
 
-    async def stop(self) -> bool:
-        """Stop crawler process"""
+    async def start_existing_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """Manually enqueue a stopped/completed/failed task again."""
         async with self._lock:
-            if not self.process or self.process.poll() is not None:
-                return False
+            task = self.task_store.get_task(task_id)
+            if not task:
+                return None
+            if task["status"] in ("running", "stopping", "queued"):
+                return task
 
-            self.status = "stopping"
-            entry = self._create_log_entry("Sending SIGTERM to crawler process...", "warning")
-            await self._push_log(entry)
+            self._task_logs[task_id] = []
+            self.task_store.update_task(
+                task_id,
+                status="queued",
+                started_at=None,
+                finished_at=None,
+                error_message=None,
+            )
+            plat = task["platform"]
+            queue = self._platform_queues.setdefault(plat, [])
+            if task_id not in queue:
+                queue.append(task_id)
+
+            await self._emit_log(
+                f"[{plat}] 已手动重新加入队列: {task_id}",
+                level="info",
+                task_id=task_id,
+                platform=plat,
+            )
+            await self._dispatch_platform_locked(plat)
+            return self.task_store.get_task(task_id)
+
+    async def _dispatch_platform_locked(self, platform: str) -> None:
+        """Start next queued task for `platform` if no task is currently running on it."""
+        if self._platform_running.get(platform):
+            return
+
+        queue = self._platform_queues.get(platform, [])
+        while queue:
+            next_id = queue.pop(0)
+            task = self.task_store.get_task(next_id)
+            if not task or task["status"] != "queued":
+                continue
+
+            cfg = CrawlerStartRequest.model_validate(task["config"])
+            if cfg.engine == EngineEnum.EGO_LITE and platform not in SUPPORTED_EGO_LITE_PLATFORMS:
+                msg = f"平台 {platform} 的 ego-lite 适配器正在排期开发中，暂请使用原生引擎或小红书 ego-lite"
+                self.task_store.update_task(
+                    next_id,
+                    status="failed",
+                    finished_at=datetime.now().isoformat(),
+                    error_message=msg,
+                )
+                await self._emit_log(msg, level="error", task_id=next_id, platform=platform)
+                continue
+
+            cmd = self._build_command(cfg, platform)
+            await self._emit_log(
+                f"[{platform}] 启动任务 {next_id}: {' '.join(cmd)}",
+                level="info",
+                task_id=next_id,
+                platform=platform,
+            )
 
             try:
-                self.process.send_signal(signal.SIGTERM)
+                proc = self._spawn_subprocess(cmd)
+            except Exception as exc:
+                err_msg = f"Failed to start crawler: {exc}"
+                self.task_store.update_task(
+                    next_id,
+                    status="failed",
+                    finished_at=datetime.now().isoformat(),
+                    error_message=err_msg,
+                )
+                await self._emit_log(err_msg, level="error", task_id=next_id, platform=platform)
+                continue
 
-                # Wait for graceful exit (up to 15 seconds)
-                for _ in range(30):
-                    if self.process.poll() is not None:
-                        break
-                    await asyncio.sleep(0.5)
+            self._platform_running[platform] = next_id
+            self._processes[next_id] = proc
+            self.task_store.update_task(
+                next_id,
+                status="running",
+                started_at=datetime.now().isoformat(),
+                error_message=None,
+            )
+            await self._emit_log(
+                f"[{platform}] 任务运行中 (engine={cfg.engine.value}, type={cfg.crawler_type.value})",
+                level="success",
+                task_id=next_id,
+                platform=platform,
+            )
+            self._read_tasks[next_id] = asyncio.create_task(self._read_output(next_id, platform))
+            break
 
-                # If still not exited, force kill
-                if self.process.poll() is None:
-                    entry = self._create_log_entry("Process not responding, sending SIGKILL...", "warning")
-                    await self._push_log(entry)
-                    self.process.kill()
+    def _spawn_subprocess(self, cmd: List[str]) -> subprocess.Popen:
+        return subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            cwd=str(self._project_root),
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
 
-                entry = self._create_log_entry("Crawler process terminated", "info")
-                await self._push_log(entry)
+    async def stop(self, task_id: Optional[str] = None) -> bool:
+        """Stop a specific task (queued or running) or all active tasks when task_id is None."""
+        async with self._lock:
+            if task_id:
+                return await self._stop_single_locked(task_id)
 
-            except Exception as e:
-                entry = self._create_log_entry(f"Error stopping crawler: {str(e)}", "error")
-                await self._push_log(entry)
+            targets = set(self._processes.keys())
+            for q in self._platform_queues.values():
+                targets.update(q)
 
-            self.status = "idle"
-            self.current_config = None
+            if not targets:
+                return False
 
-            # Cancel log reading task
-            if self._read_task:
-                self._read_task.cancel()
-                self._read_task = None
+            stopped_any = False
+            for tid in list(targets):
+                if await self._stop_single_locked(tid):
+                    stopped_any = True
+            return stopped_any
 
+    async def _stop_single_locked(self, task_id: str) -> bool:
+        task = self.task_store.get_task(task_id)
+        if not task:
+            return False
+
+        platform = task["platform"]
+        queue = self._platform_queues.get(platform, [])
+        if task_id in queue and self._platform_running.get(platform) != task_id:
+            queue.remove(task_id)
+            self.task_store.update_task(
+                task_id,
+                status="stopped",
+                finished_at=datetime.now().isoformat(),
+                error_message="用户取消排队",
+            )
+            await self._emit_log(
+                f"[{platform}] 已取消排队任务 {task_id}",
+                level="warning",
+                task_id=task_id,
+                platform=platform,
+            )
             return True
 
-    def get_status(self) -> dict:
-        """Get current status"""
+        proc = self._processes.get(task_id)
+        if not proc or proc.poll() is not None:
+            return False
+
+        self.task_store.update_task(task_id, status="stopping")
+        await self._emit_log(
+            f"[{platform}] 正在停止任务 {task_id}...",
+            level="warning",
+            task_id=task_id,
+            platform=platform,
+        )
+
+        read_task = self._read_tasks.pop(task_id, None)
+        if read_task:
+            read_task.cancel()
+
+        try:
+            proc.send_signal(signal.SIGTERM)
+            for _ in range(30):
+                if proc.poll() is not None:
+                    break
+                await asyncio.sleep(0.5)
+            if proc.poll() is None:
+                await self._emit_log(
+                    f"[{platform}] 任务未响应 SIGTERM，发送 SIGKILL...",
+                    level="warning",
+                    task_id=task_id,
+                    platform=platform,
+                )
+                proc.kill()
+        except Exception as exc:
+            await self._emit_log(
+                f"[{platform}] 停止任务异常: {exc}",
+                level="error",
+                task_id=task_id,
+                platform=platform,
+            )
+
+        self._processes.pop(task_id, None)
+        if self._platform_running.get(platform) == task_id:
+            self._platform_running[platform] = None
+
+        self.task_store.update_task(
+            task_id,
+            status="stopped",
+            finished_at=datetime.now().isoformat(),
+            error_message="用户手动停止",
+        )
+        await self._emit_log(
+            f"[{platform}] 任务已停止 {task_id}",
+            level="info",
+            task_id=task_id,
+            platform=platform,
+        )
+        await self._dispatch_platform_locked(platform)
+        return True
+
+    def list_tasks(self, limit: int = 100) -> List[Dict[str, Any]]:
+        return self.task_store.list_tasks(limit=limit)
+
+    def delete_task(self, task_id: str) -> bool:
+        deleted = self.task_store.delete_task(task_id)
+        if deleted:
+            self._task_logs.pop(task_id, None)
+        return deleted
+
+    def get_status(self) -> Dict[str, Any]:
+        running_platforms = [p for p, tid in self._platform_running.items() if tid]
+        queued_count = sum(len(q) for q in self._platform_queues.values())
+        running_count = len(running_platforms)
+
+        first_task = None
+        if running_platforms:
+            first_tid = self._platform_running.get(running_platforms[0])
+            if first_tid:
+                first_task = self.task_store.get_task(first_tid)
+
         return {
-            "status": self.status,
-            "platform": self.current_config.platform.value if self.current_config else None,
-            "crawler_type": self.current_config.crawler_type.value if self.current_config else None,
-            "started_at": self.started_at.isoformat() if self.started_at else None,
-            "error_message": None
+            "status": "running" if running_count > 0 else "idle",
+            "platform": first_task["platform"] if first_task else None,
+            "crawler_type": first_task["crawler_type"] if first_task else None,
+            "started_at": first_task["started_at"] if first_task else None,
+            "error_message": None,
+            "running_count": running_count,
+            "queued_count": queued_count,
+            "running_platforms": running_platforms,
         }
 
-    def _build_command(self, config: CrawlerStartRequest) -> list:
-        """Build main.py command line arguments"""
-        cmd = ["uv", "run", "python", "main.py"]
+    def _build_command(self, config: CrawlerStartRequest, platform: str) -> List[str]:
+        if config.engine == EngineEnum.EGO_LITE and platform == PlatformEnum.XHS.value:
+            cmd = [
+                "uv",
+                "run",
+                "python",
+                "run_xhs_ego_agent.py",
+                "--keywords",
+                config.keywords or "",
+                "--save-option",
+                config.save_option.value,
+            ]
+            if config.max_notes_count is not None:
+                cmd.extend(["--max-notes", str(config.max_notes_count)])
+            if not config.enable_comments:
+                cmd.append("--no-comments")
+            if not config.enable_sub_comments:
+                cmd.append("--no-sub-comments")
+            if config.enable_media:
+                cmd.append("--enable-media")
+            cmd.extend(["--sort-type", config.xhs_sort_type or "general"])
+            cmd.extend(["--note-type", config.xhs_note_type or "all"])
+            cmd.extend(["--publish-time", config.xhs_publish_time or "all"])
+            cmd.extend(["--search-scope", config.xhs_search_scope or "all"])
+            cmd.extend(["--location", config.xhs_location or "all"])
+            return cmd
 
-        cmd.extend(["--platform", config.platform.value])
+        cmd = ["uv", "run", "python", "main.py"]
+        cmd.extend(["--platform", platform])
         cmd.extend(["--lt", config.login_type.value])
         cmd.extend(["--type", config.crawler_type.value])
         cmd.extend(["--save_data_option", config.save_option.value])
 
-        # Pass different arguments based on crawler type
         if config.crawler_type.value == "search" and config.keywords:
             cmd.extend(["--keywords", config.keywords])
         elif config.crawler_type.value == "detail" and config.specified_ids:
@@ -228,61 +448,105 @@ class CrawlerManager:
 
         if config.max_notes_count is not None:
             cmd.extend(["--crawler_max_notes_count", str(config.max_notes_count)])
-
         if config.max_comments_count is not None:
             cmd.extend(["--max_comments_count_singlenotes", str(config.max_comments_count)])
-
         if config.cookies:
             cmd.extend(["--cookies", config.cookies])
 
-        cmd.extend(["--headless", "true" if config.headless else "false"])
+        if platform == PlatformEnum.XHS.value:
+            cmd.extend(["--sort_type", config.xhs_sort_type or "general"])
+            cmd.extend(["--xhs_note_type", config.xhs_note_type or "all"])
+            cmd.extend(["--xhs_publish_time", config.xhs_publish_time or "all"])
+            cmd.extend(["--xhs_search_scope", config.xhs_search_scope or "all"])
+            cmd.extend(["--xhs_location", config.xhs_location or "all"])
 
+        cmd.extend(["--headless", "true" if config.headless else "false"])
         return cmd
 
-    async def _read_output(self):
-        """Asynchronously read process output"""
-        loop = asyncio.get_event_loop()
+    async def _read_output(self, task_id: str, platform: str) -> None:
+        loop = asyncio.get_running_loop()
+        proc = self._processes.get(task_id)
+        if not proc:
+            return
 
         try:
-            while self.process and self.process.poll() is None:
-                # Read a line in thread pool
-                line = await loop.run_in_executor(
-                    None, self.process.stdout.readline
-                )
+            while proc.poll() is None:
+                if not proc.stdout:
+                    await asyncio.sleep(0.1)
+                    continue
+                line = await loop.run_in_executor(None, proc.stdout.readline)
                 if line:
-                    line = line.strip()
-                    if line:
-                        level = self._parse_log_level(line)
-                        entry = self._create_log_entry(line, level)
-                        await self._push_log(entry)
-
-            # Read remaining output
-            if self.process and self.process.stdout:
-                remaining = await loop.run_in_executor(
-                    None, self.process.stdout.read
-                )
-                if remaining:
-                    for line in remaining.strip().split('\n'):
-                        if line.strip():
-                            level = self._parse_log_level(line)
-                            entry = self._create_log_entry(line.strip(), level)
-                            await self._push_log(entry)
-
-            # Process ended
-            if self.status == "running":
-                exit_code = self.process.returncode if self.process else -1
-                if exit_code == 0:
-                    entry = self._create_log_entry("Crawler completed successfully", "success")
+                    cleaned = line.strip()
+                    if cleaned:
+                        await self._emit_log(
+                            cleaned,
+                            level=self._parse_log_level(cleaned),
+                            task_id=task_id,
+                            platform=platform,
+                        )
                 else:
-                    entry = self._create_log_entry(f"Crawler exited with code: {exit_code}", "warning")
-                await self._push_log(entry)
-                self.status = "idle"
+                    await asyncio.sleep(0.05)
+
+            if proc.stdout:
+                remaining = await loop.run_in_executor(None, proc.stdout.read)
+                if remaining:
+                    for raw in remaining.strip().split("\n"):
+                        cleaned = raw.strip()
+                        if cleaned:
+                            await self._emit_log(
+                                cleaned,
+                                level=self._parse_log_level(cleaned),
+                                task_id=task_id,
+                                platform=platform,
+                            )
+
+            exit_code = proc.returncode if proc.returncode is not None else -1
+            async with self._lock:
+                # If user already stopped this task, don't overwrite status.
+                task = self.task_store.get_task(task_id)
+                if task and task["status"] == "running":
+                    if exit_code == 0:
+                        self.task_store.update_task(
+                            task_id,
+                            status="completed",
+                            finished_at=datetime.now().isoformat(),
+                        )
+                        await self._emit_log(
+                            f"[{platform}] 任务完成 ({task_id})",
+                            level="success",
+                            task_id=task_id,
+                            platform=platform,
+                        )
+                    else:
+                        err = f"Crawler exited with code: {exit_code}"
+                        self.task_store.update_task(
+                            task_id,
+                            status="failed",
+                            finished_at=datetime.now().isoformat(),
+                            error_message=err,
+                        )
+                        await self._emit_log(
+                            f"[{platform}] {err}",
+                            level="warning",
+                            task_id=task_id,
+                            platform=platform,
+                        )
+
+                self._processes.pop(task_id, None)
+                self._read_tasks.pop(task_id, None)
+                if self._platform_running.get(platform) == task_id:
+                    self._platform_running[platform] = None
+                await self._dispatch_platform_locked(platform)
 
         except asyncio.CancelledError:
             pass
-        except Exception as e:
-            entry = self._create_log_entry(f"Error reading output: {str(e)}", "error")
-            await self._push_log(entry)
+        except Exception as exc:
+            await self._emit_log(
+                f"[{platform}] 读取日志异常: {exc}",
+                level="error",
+                task_id=task_id,
+                platform=platform,
+            )
 
 
 # Global singleton

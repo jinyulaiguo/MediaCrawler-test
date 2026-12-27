@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, Play, SlidersHorizontal, Square, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -33,6 +34,68 @@ const LOGIN_LABELS: Record<string, string> = {
   cookie: 'Cookie 登录',
 }
 
+const XHS_FILTER_DEFS: {
+  key: 'xhs_sort_type' | 'xhs_note_type' | 'xhs_publish_time' | 'xhs_search_scope' | 'xhs_location'
+  label: string
+  defaultValue: string
+  options: { value: string; label: string }[]
+}[] = [
+  {
+    key: 'xhs_sort_type',
+    label: '排序依据',
+    defaultValue: 'general',
+    options: [
+      { value: 'general', label: '综合' },
+      { value: 'time_descending', label: '最新' },
+      { value: 'popularity_descending', label: '最多点赞' },
+      { value: 'comment_descending', label: '最多评论' },
+      { value: 'collect_descending', label: '最多收藏' },
+    ],
+  },
+  {
+    key: 'xhs_note_type',
+    label: '笔记类型',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'video', label: '视频' },
+      { value: 'image', label: '图文' },
+    ],
+  },
+  {
+    key: 'xhs_publish_time',
+    label: '发布时间',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'day', label: '一天内' },
+      { value: 'week', label: '一周内' },
+      { value: 'half_year', label: '半年内' },
+    ],
+  },
+  {
+    key: 'xhs_search_scope',
+    label: '搜索范围',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'viewed', label: '已看过' },
+      { value: 'unviewed', label: '未看过' },
+      { value: 'following', label: '已关注' },
+    ],
+  },
+  {
+    key: 'xhs_location',
+    label: '位置距离',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'same_city', label: '同城' },
+      { value: 'nearby', label: '附近' },
+    ],
+  },
+]
+
 export function CrawlerConfigPanel() {
   const { t } = useTranslation('config')
   const [showParams, setShowParams] = useState(false)
@@ -40,15 +103,19 @@ export function CrawlerConfigPanel() {
 
   const config = useCrawlerStore((state) => state.config)
   const updateConfig = useCrawlerStore((state) => state.updateConfig)
-  const status = useCrawlerStore((state) => state.status)
+  const runningCount = useCrawlerStore((state) => state.runningCount)
+  const queuedCount = useCrawlerStore((state) => state.queuedCount)
 
   const { data: options } = useConfigOptions()
   const { mutate: startCrawler, isPending: isStarting } = useStartCrawler()
   const { mutate: stopCrawler, isPending: isStopping } = useStopCrawler()
 
-  const isDisabled = status === 'running' || status === 'stopping'
-  const isRunning = status === 'running'
-  const isBusy = isStarting || isStopping || status === 'stopping'
+  const selectedPlatforms = config.platforms?.length ? config.platforms : [config.platform]
+  const hasActiveTasks = runningCount > 0 || queuedCount > 0
+  const isDisabled = false
+  const isBusy = isStarting || isStopping
+  const hasUnsupportedEgoLite =
+    config.engine === 'ego_lite' && selectedPlatforms.some((p) => p !== 'xhs')
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -69,42 +136,106 @@ export function CrawlerConfigPanel() {
     updateConfig({ keywords: keywords.filter((k) => k !== target).join(',') })
   }
 
+  const handleSubmit = () => {
+    let nextConfig = config
+    if (config.crawler_type === 'search') {
+      const draftItems = keywordDraft
+        .split(/[,，]/)
+        .map((k) => k.trim())
+        .filter(Boolean)
+      const merged = [...keywords]
+      for (const item of draftItems) {
+        if (!merged.includes(item)) merged.push(item)
+      }
+      if (merged.length === 0) {
+        toast.warning('请先输入搜索关键词')
+        return
+      }
+      const joined = merged.join(',')
+      if (joined !== config.keywords) {
+        nextConfig = { ...config, keywords: joined }
+        updateConfig({ keywords: joined })
+      }
+      if (keywordDraft.trim()) {
+        setKeywordDraft('')
+      }
+    }
+    startCrawler(nextConfig)
+  }
+
   const commentSummary = config.enable_comments
     ? config.enable_sub_comments
       ? '含一/二级评论'
       : '仅一级评论'
     : '不采评论'
 
+  const activeXhsFilterLabels =
+    selectedPlatforms.includes('xhs') && config.crawler_type === 'search'
+      ? XHS_FILTER_DEFS.map((def) => {
+          const val = config[def.key] || def.defaultValue
+          if (val === def.defaultValue) return null
+          return def.options.find((o) => o.value === val)?.label || val
+        }).filter((v): v is string => Boolean(v))
+      : []
+
   const summaryParts = [
+    config.engine === 'ego_lite' ? 'ego-lite 混合' : '原生引擎',
+    `${selectedPlatforms.length} 平台`,
     `${SAVE_LABELS[config.save_option] || config.save_option.toUpperCase()} 保存`,
     LOGIN_LABELS[config.login_type] || config.login_type,
     commentSummary,
     config.enable_media ? '下载媒体' : '不下载媒体',
+    ...(activeXhsFilterLabels.length > 0 ? [`筛选:${activeXhsFilterLabels.join('/')}`] : []),
   ]
 
   return (
     <section className="rounded-xl bg-cyber-bg-panel border border-cyber-border-subtle px-4 py-3 space-y-2.5 shadow-sm">
-      {/* Level 1: Segmented Mode Switcher + Active Keywords */}
+      {/* Level 1: Segmented Mode Switcher + Engine Switcher + Active Keywords */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
-          {(options?.crawler_types || []).map((type) => {
-            const active = config.crawler_type === type.value
-            return (
-              <button
-                key={type.value}
-                type="button"
-                disabled={isDisabled}
-                onClick={() => updateConfig({ crawler_type: type.value })}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-cyber-bg-panel text-cyber-text-primary shadow-sm'
-                    : 'text-cyber-text-secondary hover:text-cyber-text-primary'
-                } disabled:opacity-50`}
-              >
-                {CRAWLER_MODE_LABELS[type.value] || type.label}
-              </button>
-            )
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
+            {(options?.crawler_types || []).map((type) => {
+              const active = config.crawler_type === type.value
+              return (
+                <button
+                  key={type.value}
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={() => updateConfig({ crawler_type: type.value })}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-cyber-bg-panel text-cyber-text-primary shadow-sm'
+                      : 'text-cyber-text-secondary hover:text-cyber-text-primary'
+                  } disabled:opacity-50`}
+                >
+                  {CRAWLER_MODE_LABELS[type.value] || type.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
+            {[
+              { value: 'native', label: '原生引擎' },
+              { value: 'ego_lite', label: 'ego-lite 混合' },
+            ].map((eng) => {
+              const active = (config.engine || 'native') === eng.value
+              return (
+                <button
+                  key={eng.value}
+                  type="button"
+                  onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
+                      : 'text-cyber-text-secondary hover:text-cyber-text-primary'
+                  }`}
+                >
+                  {eng.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {config.crawler_type === 'search' && keywords.length > 0 && (
@@ -163,34 +294,44 @@ export function CrawlerConfigPanel() {
           />
         )}
 
-        {isRunning ? (
+        <Button
+          onClick={handleSubmit}
+          disabled={isBusy}
+          className="h-10 px-5 bg-cyan-600 hover:bg-cyan-700 text-white font-medium text-sm rounded-lg flex-shrink-0"
+        >
+          <Play className="w-4 h-4 mr-1.5" />
+          {isStarting
+            ? t('button.initiating')
+            : selectedPlatforms.length > 1
+              ? `提交任务 (${selectedPlatforms.length}平台)`
+              : '提交任务'}
+        </Button>
+
+        {hasActiveTasks && (
           <Button
-            onClick={() => stopCrawler()}
+            onClick={() => stopCrawler(undefined)}
             disabled={isBusy}
-            className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-medium text-sm rounded-lg flex-shrink-0"
+            variant="outline"
+            className="h-10 px-3.5 border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-sm rounded-lg flex-shrink-0"
           >
-            <Square className="w-4 h-4 mr-1.5" />
-            {isStopping ? t('button.stopping') : t('button.terminate')}
-          </Button>
-        ) : (
-          <Button
-            onClick={() => startCrawler(config)}
-            disabled={isBusy}
-            className="h-10 px-5 bg-cyan-600 hover:bg-cyan-700 text-white font-medium text-sm rounded-lg flex-shrink-0"
-          >
-            <Play className="w-4 h-4 mr-1.5" />
-            {isStarting ? t('button.initiating') : t('button.initiateScan')}
+            <Square className="w-3.5 h-3.5 mr-1.5" />
+            全部停止
           </Button>
         )}
       </div>
 
       {/* Level 3: One-line Strategy Summary + Collapsible Settings */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-        <div className="flex items-center gap-2 text-cyber-text-secondary">
+        <div className="flex flex-wrap items-center gap-2 text-cyber-text-secondary">
           <span className="text-cyber-text-muted">当前策略：</span>
           <span className="font-mono text-[11px] text-cyber-text-primary">
             {summaryParts.join(' · ')}
           </span>
+          {hasUnsupportedEgoLite && (
+            <span className="text-[11px] text-amber-400">
+              （提示：非小红书平台 ego-lite 适配器正在排期开发中）
+            </span>
+          )}
         </div>
 
         <button
@@ -302,6 +443,34 @@ export function CrawlerConfigPanel() {
               {t('field.headlessMode')}
             </label>
           </div>
+
+          {selectedPlatforms.includes('xhs') && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-5 gap-3">
+              {XHS_FILTER_DEFS.map((def) => (
+                <div key={def.key} className="space-y-1">
+                  <Label className="text-[11px] text-cyber-text-secondary">
+                    小红书 · {def.label}
+                  </Label>
+                  <Select
+                    value={config[def.key] || def.defaultValue}
+                    onValueChange={(value) => updateConfig({ [def.key]: value })}
+                    disabled={isDisabled}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {def.options.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
+            </div>
+          )}
 
           {config.login_type === 'cookie' && (
             <div className="space-y-1 md:col-span-4">

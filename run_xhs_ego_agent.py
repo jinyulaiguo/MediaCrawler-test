@@ -64,6 +64,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0,
         help="每条笔记详情评论区额外滚动翻页次数（默认 0 仅采首屏）",
     )
+    parser.add_argument("--sort-type", default="general", help="排序依据: general|time_descending|popularity_descending|comment_descending|collect_descending")
+    parser.add_argument("--note-type", default="all", help="笔记类型: all|video|image")
+    parser.add_argument("--publish-time", default="all", help="发布时间: all|day|week|half_year")
+    parser.add_argument("--search-scope", default="all", help="搜索范围: all|viewed|unviewed|following")
+    parser.add_argument("--location", default="all", help="位置距离: all|same_city|nearby")
     return parser
 
 
@@ -84,6 +89,11 @@ async def _run(args: argparse.Namespace) -> int:
         enable_sub_comments=not args.no_sub_comments,
         enable_media=args.enable_media,
         max_comment_scrolls=args.max_comment_scrolls,
+        sort_type=args.sort_type,
+        note_type=args.note_type,
+        publish_time=args.publish_time,
+        search_scope=args.search_scope,
+        location=args.location,
     )
     report = await run_xhs_ego_agent(cfg)
     print(json.dumps(report.to_dict(), ensure_ascii=False))

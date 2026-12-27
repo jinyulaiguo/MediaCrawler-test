@@ -22,12 +22,27 @@ import json
 import os
 import pathlib
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional, Set
 import aiofiles
 import config
 from tools.utils import utils
 from tools.words import AsyncWordCloudGenerator
 from var import source_keyword_var
+
+_PRIMARY_ID_KEYS = (
+    "comment_id",
+    "note_id",
+    "aweme_id",
+    "video_id",
+    "bvid",
+    "aid",
+    "post_id",
+    "content_id",
+    "user_id",
+    "creator_id",
+    "id",
+)
+
 
 class AsyncFileWriter:
     def __init__(self, platform: str, crawler_type: str):
@@ -35,6 +50,84 @@ class AsyncFileWriter:
         self.platform = platform
         self.crawler_type = crawler_type
         self.wordcloud_generator = AsyncWordCloudGenerator() if config.ENABLE_GET_WORDCLOUD else None
+        self._known_ids: Dict[str, Set[str]] = {}
+
+    @staticmethod
+    def _extract_item_id(item: Dict) -> Optional[str]:
+        if not isinstance(item, dict):
+            return None
+        for key in _PRIMARY_ID_KEYS:
+            val = item.get(key)
+            if val is not None and str(val).strip() != "":
+                return f"{key}:{str(val).strip()}"
+        return None
+
+    @staticmethod
+    def _read_jsonl_ids(file_path: str) -> Set[str]:
+        ids: Set[str] = set()
+        if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
+            return ids
+        with open(file_path, "r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    obj = json.loads(stripped)
+                except json.JSONDecodeError:
+                    continue
+                item_id = AsyncFileWriter._extract_item_id(obj)
+                if item_id:
+                    ids.add(item_id)
+        return ids
+
+    @staticmethod
+    def _read_json_ids(file_path: str) -> Set[str]:
+        ids: Set[str] = set()
+        if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
+            return ids
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                data = [data]
+            if isinstance(data, list):
+                for obj in data:
+                    item_id = AsyncFileWriter._extract_item_id(obj)
+                    if item_id:
+                        ids.add(item_id)
+        except Exception:
+            pass
+        return ids
+
+    @staticmethod
+    def _read_csv_ids(file_path: str) -> Set[str]:
+        ids: Set[str] = set()
+        if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
+            return ids
+        try:
+            with open(file_path, "r", newline="", encoding="utf-8-sig") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    item_id = AsyncFileWriter._extract_item_id(row)
+                    if item_id:
+                        ids.add(item_id)
+        except Exception:
+            pass
+        return ids
+
+    def get_existing_raw_ids(self, file_type: str, item_type: str) -> Set[str]:
+        """Return bare IDs (without key prefix) already persisted in today's target file."""
+        file_path = self._get_file_path(file_type, item_type)
+        if file_type == "jsonl":
+            tagged = self._read_jsonl_ids(file_path)
+        elif file_type == "json":
+            tagged = self._read_json_ids(file_path)
+        elif file_type == "csv":
+            tagged = self._read_csv_ids(file_path)
+        else:
+            tagged = set()
+        return {entry.split(":", 1)[1] for entry in tagged if ":" in entry}
 
     @staticmethod
     def _sanitize_topic(keyword: str) -> str:
@@ -58,22 +151,88 @@ class AsyncFileWriter:
 
     async def write_to_csv(self, item: Dict, item_type: str):
         file_path = self._get_file_path('csv', item_type)
+        item_id = self._extract_item_id(item)
         async with self.lock:
+            known = self._known_ids.get(file_path)
+            if known is None:
+                known = self._read_csv_ids(file_path)
+                self._known_ids[file_path] = known
+
+            if item_id and item_id in known and os.path.exists(file_path):
+                rows: List[Dict] = []
+                fieldnames = list(item.keys())
+                with open(file_path, 'r', newline='', encoding='utf-8-sig') as rf:
+                    reader = csv.DictReader(rf)
+                    if reader.fieldnames:
+                        fieldnames = list(reader.fieldnames)
+                        for k in item.keys():
+                            if k not in fieldnames:
+                                fieldnames.append(k)
+                    replaced = False
+                    for row in reader:
+                        if self._extract_item_id(row) == item_id:
+                            rows.append(item)
+                            replaced = True
+                        else:
+                            rows.append(row)
+                    if not replaced:
+                        rows.append(item)
+                with open(file_path, 'w', newline='', encoding='utf-8-sig') as wf:
+                    writer = csv.DictWriter(wf, fieldnames=fieldnames)
+                    writer.writeheader()
+                    writer.writerows(rows)
+                return
+
             file_exists = os.path.exists(file_path)
             async with aiofiles.open(file_path, 'a', newline='', encoding='utf-8-sig') as f:
                 writer = csv.DictWriter(f, fieldnames=item.keys())
                 if not file_exists or await f.tell() == 0:
                     await writer.writeheader()
                 await writer.writerow(item)
+            if item_id:
+                known.add(item_id)
 
     async def write_to_jsonl(self, item: Dict, item_type: str):
         file_path = self._get_file_path('jsonl', item_type)
+        item_id = self._extract_item_id(item)
         async with self.lock:
+            known = self._known_ids.get(file_path)
+            if known is None:
+                known = self._read_jsonl_ids(file_path)
+                self._known_ids[file_path] = known
+
+            if item_id and item_id in known and os.path.exists(file_path):
+                new_lines: List[str] = []
+                replaced = False
+                async with aiofiles.open(file_path, 'r', encoding='utf-8') as rf:
+                    async for raw in rf:
+                        stripped = raw.strip()
+                        if not stripped:
+                            continue
+                        try:
+                            obj = json.loads(stripped)
+                        except json.JSONDecodeError:
+                            new_lines.append(stripped)
+                            continue
+                        if self._extract_item_id(obj) == item_id:
+                            new_lines.append(json.dumps(item, ensure_ascii=False))
+                            replaced = True
+                        else:
+                            new_lines.append(stripped)
+                if not replaced:
+                    new_lines.append(json.dumps(item, ensure_ascii=False))
+                async with aiofiles.open(file_path, 'w', encoding='utf-8') as wf:
+                    await wf.write('\n'.join(new_lines) + '\n')
+                return
+
             async with aiofiles.open(file_path, 'a', encoding='utf-8') as f:
                 await f.write(json.dumps(item, ensure_ascii=False) + '\n')
+            if item_id:
+                known.add(item_id)
 
     async def write_single_item_to_json(self, item: Dict, item_type: str):
         file_path = self._get_file_path('json', item_type)
+        item_id = self._extract_item_id(item)
         async with self.lock:
             existing_data = []
             if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
@@ -87,10 +246,21 @@ class AsyncFileWriter:
                     except json.JSONDecodeError:
                         existing_data = []
 
-            existing_data.append(item)
+            replaced = False
+            if item_id:
+                for idx, old in enumerate(existing_data):
+                    if self._extract_item_id(old) == item_id:
+                        existing_data[idx] = item
+                        replaced = True
+                        break
+            if not replaced:
+                existing_data.append(item)
 
             async with aiofiles.open(file_path, 'w', encoding='utf-8') as f:
                 await f.write(json.dumps(existing_data, ensure_ascii=False, indent=4))
+            known = self._known_ids.setdefault(file_path, set())
+            if item_id:
+                known.add(item_id)
 
     async def generate_wordcloud_from_comments(self):
         """

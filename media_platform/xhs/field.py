@@ -60,6 +60,10 @@ class SearchSortType(Enum):
     MOST_POPULAR = "popularity_descending"
     # Latest
     LATEST = "time_descending"
+    # Most comments
+    MOST_COMMENT = "comment_descending"
+    # Most collects
+    MOST_COLLECT = "collect_descending"
 
 
 class SearchNoteType(Enum):

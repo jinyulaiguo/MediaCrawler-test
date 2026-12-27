@@ -1,5 +1,7 @@
 export interface CrawlerConfig {
   platform: string
+  platforms: string[]
+  engine: 'native' | 'ego_lite'
   login_type: string
   crawler_type: string
   keywords: string
@@ -12,6 +14,11 @@ export interface CrawlerConfig {
   save_option: string
   cookies: string
   headless: boolean
+  xhs_sort_type?: string
+  xhs_note_type?: string
+  xhs_publish_time?: string
+  xhs_search_scope?: string
+  xhs_location?: string
 }
 
 export interface CrawlerStatus {
@@ -20,6 +27,25 @@ export interface CrawlerStatus {
   crawler_type: string | null
   started_at: string | null
   error_message: string | null
+  running_count?: number
+  queued_count?: number
+  running_platforms?: string[]
+}
+
+export type TaskStatus = 'queued' | 'running' | 'stopping' | 'completed' | 'stopped' | 'failed'
+
+export interface CrawlerTask {
+  id: string
+  platform: string
+  engine: 'native' | 'ego_lite'
+  crawler_type: string
+  keywords: string
+  status: TaskStatus
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  error_message: string | null
+  config: Partial<CrawlerConfig>
 }
 
 export interface LogEntry {
@@ -27,6 +53,8 @@ export interface LogEntry {
   timestamp: string
   level: 'info' | 'warning' | 'error' | 'success' | 'debug'
   message: string
+  task_id?: string | null
+  platform?: string | null
 }
 
 export interface DataFile {

@@ -319,6 +319,27 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
         self.headers["Cookie"] = cookie_str
         self.cookie_dict = cookie_dict
 
+    @staticmethod
+    def build_search_filters(
+        sort_type: str = "general",
+        note_type: str = "all",
+        publish_time: str = "all",
+        search_scope: str = "all",
+        location: str = "all",
+    ) -> List[Dict[str, Any]]:
+        """Build XHS web search filters payload."""
+        note_type_map = {"all": "不限", "video": "视频", "image": "图文"}
+        publish_time_map = {"all": "不限", "day": "一天内", "week": "一周内", "half_year": "半年内"}
+        scope_map = {"all": "不限", "viewed": "已看过", "unviewed": "未看过", "following": "已关注"}
+        location_map = {"all": "不限", "same_city": "同城", "nearby": "附近"}
+        return [
+            {"tags": [sort_type or "general"], "type": "sort_type"},
+            {"tags": [note_type_map.get(note_type, "不限")], "type": "filter_note_type"},
+            {"tags": [publish_time_map.get(publish_time, "不限")], "type": "filter_note_time"},
+            {"tags": [scope_map.get(search_scope, "不限")], "type": "filter_note_range"},
+            {"tags": [location_map.get(location, "不限")], "type": "filter_pos_distance"},
+        ]
+
     async def get_note_by_keyword(
         self,
         keyword: str,
@@ -327,6 +348,7 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
         page_size: int = 20,
         sort: SearchSortType = SearchSortType.GENERAL,
         note_type: SearchNoteType = SearchNoteType.ALL,
+        filters: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict:
         """
         Search notes by keyword
@@ -336,12 +358,13 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
             page_size: Page data length
             sort: Search result sorting specification
             note_type: Type of note to search
+            filters: Optional XHS search filter list
 
         Returns:
 
         """
         uri = "/api/sns/web/v1/search/notes"
-        data = {
+        data: Dict[str, Any] = {
             "keyword": keyword,
             "page": page,
             "page_size": page_size,
@@ -349,6 +372,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
             "sort": sort.value,
             "note_type": note_type.value,
         }
+        if filters:
+            data["filters"] = filters
         return await self.post(uri, data)
 
     async def get_note_by_id(

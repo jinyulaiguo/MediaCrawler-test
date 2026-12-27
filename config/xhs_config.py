@@ -23,6 +23,12 @@
 # Sorting method, the specific enumeration value is in media_platform/xhs/field.py
 SORT_TYPE = "popularity_descending"
 
+# Search filter options for Xiaohongshu
+XHS_NOTE_TYPE = "all"       # all | video | image
+XHS_PUBLISH_TIME = "all"    # all | day | week | half_year
+XHS_SEARCH_SCOPE = "all"    # all | viewed | unviewed | following
+XHS_LOCATION = "all"        # all | same_city | nearby
+
 # Specify the note URL list, which must carry the xsec_token parameter
 XHS_SPECIFIED_NOTE_URL_LIST = [
     "https://www.xiaohongshu.com/explore/6aa3d827000000002802c5c8?xsec_token=YBIq8sY-0_K3BACQ7z57J9xJcdflrd8BAf5_zBeJtFMOQ=&xsec_source=pc_creatormng"

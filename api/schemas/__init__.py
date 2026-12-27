@@ -18,6 +18,7 @@
 
 from .crawler import (
     PlatformEnum,
+    EngineEnum,
     LoginTypeEnum,
     CrawlerTypeEnum,
     SaveDataOptionEnum,
@@ -28,6 +29,7 @@ from .crawler import (
 
 __all__ = [
     "PlatformEnum",
+    "EngineEnum",
     "LoginTypeEnum",
     "CrawlerTypeEnum",
     "SaveDataOptionEnum",
