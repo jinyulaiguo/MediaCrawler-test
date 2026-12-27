@@ -6,7 +6,11 @@ cd "$SCRIPT_DIR"
 
 if [ ! -d "webui/node_modules" ]; then
   echo "首次运行，正在安装前端依赖..."
-  npm --prefix webui install
+  if command -v pnpm >/dev/null 2>&1; then
+    pnpm --dir webui install
+  else
+    npm --prefix webui install --maxsockets 3
+  fi
 fi
 
 cleanup() {
@@ -21,4 +25,8 @@ uv run uvicorn api.main:app --host 127.0.0.1 --port 8080 --reload &
 API_PID=$!
 
 echo "启动前端页面: http://localhost:5173 (按 Ctrl+C 同时停止前后端)"
-npm --prefix webui run dev
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm --dir webui run dev
+else
+  npm --prefix webui run dev
+fi
