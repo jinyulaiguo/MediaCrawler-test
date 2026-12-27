@@ -35,18 +35,21 @@ def test_list_and_preview_jsonl_in_temp_dir(tmp_path: Path, monkeypatch):
     files = list_resp.json()["files"]
     assert len(files) == 1
     assert files[0]["name"] == "search_contents_2026-12-27.jsonl"
+    assert files[0]["platform"] == "xhs"
     assert files[0]["type"] == "jsonl"
     assert files[0]["record_count"] == 3  # 3 条非空行
 
     preview_resp = client.get(
         "/api/data/files/xhs/jsonl/search_contents_2026-12-27.jsonl",
-        params={"preview": True, "limit": 1},
+        params={"preview": True, "limit": 1, "offset": 1},
     )
     assert preview_resp.status_code == 200
     body = preview_resp.json()
     assert body["total"] == 2  # 跳过损坏行后共 2 条有效 JSON
+    assert body["offset"] == 1
+    assert body["limit"] == 1
     assert len(body["data"]) == 1
-    assert body["data"][0]["note_id"] == "n1"
+    assert body["data"][0]["note_id"] == "n2"
 
 
 def test_preview_existing_crawled_jsonl_files():
@@ -60,10 +63,10 @@ def test_preview_existing_crawled_jsonl_files():
     assert "search_comments_2026-12-27.jsonl" in names
 
     preview_resp = client.get(
-        "/api/data/files/xhs/jsonl/search_contents_2026-12-27.jsonl",
-        params={"preview": True, "limit": 5},
+        "/api/data/files/xhs/jsonl/search_comments_2026-12-27.jsonl",
+        params={"preview": True, "limit": 10, "offset": 10},
     )
     assert preview_resp.status_code == 200
     body = preview_resp.json()
-    assert body["total"] >= 1
-    assert body["data"][0]["note_id"] == "6a7ca0300000000032021edd"
+    assert body["total"] >= 20
+    assert len(body["data"]) == 10

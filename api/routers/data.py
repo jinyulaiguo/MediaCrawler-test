@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 router = APIRouter(prefix="/data", tags=["data"])
@@ -51,9 +51,13 @@ def get_file_info(file_path: Path) -> dict:
     except Exception:
         pass
 
+    rel_path = file_path.relative_to(DATA_DIR)
+    platform = rel_path.parts[0].lower() if len(rel_path.parts) > 1 else "other"
+
     return {
         "name": file_path.name,
-        "path": str(file_path.relative_to(DATA_DIR)),
+        "path": str(rel_path),
+        "platform": platform,
         "size": stat.st_size,
         "modified_at": stat.st_mtime,
         "record_count": record_count,
@@ -99,8 +103,13 @@ async def list_data_files(platform: Optional[str] = None, file_type: Optional[st
 
 
 @router.get("/files/{file_path:path}")
-async def get_file_content(file_path: str, preview: bool = True, limit: int = 100):
-    """Get file content or preview"""
+async def get_file_content(
+    file_path: str,
+    preview: bool = True,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    """Get file content or preview with offset/limit pagination"""
     full_path = DATA_DIR / file_path
 
     if not full_path.exists():
@@ -122,8 +131,18 @@ async def get_file_content(file_path: str, preview: bool = True, limit: int = 10
                 with open(full_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list):
-                        return {"data": data[:limit], "total": len(data)}
-                    return {"data": data, "total": 1}
+                        return {
+                            "data": data[offset : offset + limit],
+                            "total": len(data),
+                            "offset": offset,
+                            "limit": limit,
+                        }
+                    return {
+                        "data": [data] if offset == 0 else [],
+                        "total": 1,
+                        "offset": offset,
+                        "limit": limit,
+                    }
             elif full_path.suffix.lower() == ".jsonl":
                 rows = []
                 total = 0
@@ -136,35 +155,36 @@ async def get_file_content(file_path: str, preview: bool = True, limit: int = 10
                             obj = json.loads(stripped)
                         except json.JSONDecodeError:
                             continue
-                        total += 1
-                        if len(rows) < limit:
+                        if offset <= total < offset + limit:
                             rows.append(obj)
-                return {"data": rows, "total": total}
+                        total += 1
+                return {"data": rows, "total": total, "offset": offset, "limit": limit}
             elif full_path.suffix == ".csv":
                 import csv
                 with open(full_path, "r", encoding="utf-8") as f:
                     reader = csv.DictReader(f)
                     rows = []
-                    for i, row in enumerate(reader):
-                        if i >= limit:
-                            break
-                        rows.append(row)
-                    # Re-read to get total count
-                    f.seek(0)
-                    total = sum(1 for _ in f) - 1
-                    return {"data": rows, "total": total}
+                    total = 0
+                    for row in reader:
+                        if offset <= total < offset + limit:
+                            rows.append(row)
+                        total += 1
+                    return {"data": rows, "total": total, "offset": offset, "limit": limit}
             elif full_path.suffix.lower() in (".xlsx", ".xls"):
                 import pandas as pd
-                # Read first limit rows
-                df = pd.read_excel(full_path, nrows=limit)
-                # Get total row count (only read first column to save memory)
                 df_count = pd.read_excel(full_path, usecols=[0])
                 total = len(df_count)
-                # Convert to list of dictionaries, handle NaN values
+                df = pd.read_excel(
+                    full_path,
+                    skiprows=range(1, offset + 1) if offset > 0 else None,
+                    nrows=limit,
+                )
                 rows = df.where(pd.notnull(df), None).to_dict(orient='records')
                 return {
                     "data": rows,
                     "total": total,
+                    "offset": offset,
+                    "limit": limit,
                     "columns": list(df.columns)
                 }
             else:

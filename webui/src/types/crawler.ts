@@ -32,6 +32,7 @@ export interface LogEntry {
 export interface DataFile {
   name: string
   path: string
+  platform?: string
   size: number
   modified_at: number
   record_count: number | null

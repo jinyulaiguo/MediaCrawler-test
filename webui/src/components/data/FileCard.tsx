@@ -49,6 +49,16 @@ const fileStyles: Record<string, { icon: string; border: string; badge: string }
   },
 }
 
+const platformLabels: Record<string, string> = {
+  xhs: '小红书',
+  dy: '抖音',
+  ks: '快手',
+  bili: 'B站',
+  wb: '微博',
+  tieba: '贴吧',
+  zhihu: '知乎',
+}
+
 export function FileCard({ file }: FileCardProps) {
   const { t } = useTranslation('data')
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -96,9 +106,16 @@ export function FileCard({ file }: FileCardProps) {
           </div>
 
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border-subtle">
-            <Badge variant="outline" className={`text-[10px] font-mono ${styles.badge}`}>
-              .{file.type.toUpperCase()}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              {file.platform && (
+                <Badge variant="secondary" className="text-[10px] font-mono">
+                  {platformLabels[file.platform] || file.platform}
+                </Badge>
+              )}
+              <Badge variant="outline" className={`text-[10px] font-mono ${styles.badge}`}>
+                .{file.type.toUpperCase()}
+              </Badge>
+            </div>
             <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
               {isPreviewable && (
                 <Button

@@ -41,6 +41,7 @@ export interface LogEntry {
 export interface DataFile {
   name: string
   path: string
+  platform?: string
   size: number
   modified_at: number
   record_count: number | null
@@ -50,6 +51,8 @@ export interface DataFile {
 export interface FilePreviewResponse {
   data: Record<string, unknown>[]
   total: number
+  offset?: number
+  limit?: number
   columns?: string[]
 }
 
@@ -75,8 +78,8 @@ export const crawlerApi = {
 export const dataApi = {
   getFiles: (platform?: string, fileType?: string) =>
     api.get<{ files: DataFile[] }>('/data/files', { params: { platform, file_type: fileType } }),
-  getFileContent: (path: string, limit = 100) =>
-    api.get<FilePreviewResponse>('/data/files/' + path, { params: { preview: true, limit } }),
+  getFileContent: (path: string, limit = 50, offset = 0) =>
+    api.get<FilePreviewResponse>('/data/files/' + path, { params: { preview: true, limit, offset } }),
   getStats: () => api.get('/data/stats'),
   getDownloadUrl: (path: string) => `/api/data/download/${path}`,
 }

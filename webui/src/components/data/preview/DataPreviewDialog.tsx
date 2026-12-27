@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Download } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -21,15 +22,28 @@ interface DataPreviewDialogProps {
 
 export function DataPreviewDialog({ file, open, onOpenChange }: DataPreviewDialogProps) {
   const { t } = useTranslation('data')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+
+  useEffect(() => {
+    if (open) {
+      setPage(1)
+    }
+  }, [open, file.path])
+
+  const offset = (page - 1) * pageSize
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['filePreview', file.path],
+    queryKey: ['filePreview', file.path, page, pageSize],
     queryFn: async () => {
-      const { data } = await dataApi.getFileContent(file.path, 100)
+      const { data } = await dataApi.getFileContent(file.path, pageSize, offset)
       return data
     },
     enabled: open,
   })
+
+  const total = data?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   const handleDownload = () => {
     const url = dataApi.getDownloadUrl(file.path)
@@ -87,6 +101,52 @@ export function DataPreviewDialog({ file, open, onOpenChange }: DataPreviewDialo
             />
           ) : null}
         </div>
+
+        {/* 分页控制栏 */}
+        {data && total > 0 && (
+          <div className="flex items-center justify-between pt-3 border-t border-cyber-border-subtle flex-shrink-0 text-xs font-mono">
+            <div className="flex items-center gap-2 text-cyber-text-muted">
+              <span>共 {total} 条</span>
+              <span>·</span>
+              <span>第 {page} / {totalPages} 页</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+                className="ml-2 h-7 rounded border border-cyber-border-subtle bg-cyber-bg-secondary px-2 text-xs text-cyber-text-primary"
+              >
+                <option value={20}>20 条/页</option>
+                <option value={50}>50 条/页</option>
+                <option value={100}>100 条/页</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1 || isLoading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-7 px-2.5 text-xs"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                上一页
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages || isLoading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="h-7 px-2.5 text-xs"
+              >
+                下一页
+                <ChevronRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            </div>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )

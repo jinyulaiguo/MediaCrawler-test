@@ -35,8 +35,19 @@ function getCategoryLabel(category: string): string {
   return labels[category] || category.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 }
 
+const PLATFORM_LABELS: Record<string, string> = {
+  xhs: '小红书 (xiaohongshu)',
+  dy: '抖音 (douyin)',
+  ks: '快手 (kuaishou)',
+  bili: 'B站 (bilibili)',
+  wb: '微博 (weibo)',
+  tieba: '贴吧 (tieba)',
+  zhihu: '知乎 (zhihu)',
+}
+
 export function DataExplorer() {
   const { t } = useTranslation('data')
+  const [activePlatform, setActivePlatform] = useState<string>('all')
   const [activeTab, setActiveTab] = useState<string>('all')
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
@@ -49,11 +60,25 @@ export function DataExplorer() {
 
   const files = data || []
 
+  // 按平台分组统计
+  const { platforms, platformFiles } = useMemo(() => {
+    const grouped: Record<string, typeof files> = {}
+    files.forEach((file) => {
+      const p = file.platform || 'other'
+      if (!grouped[p]) grouped[p] = []
+      grouped[p].push(file)
+    })
+    const sorted = Object.keys(grouped).sort((a, b) => grouped[b].length - grouped[a].length)
+    return { platforms: sorted, platformFiles: grouped }
+  }, [files])
+
+  const filteredByPlatform = activePlatform === 'all' ? files : (platformFiles[activePlatform] || [])
+
   // 按类别分组文件
   const { categories, groupedFiles } = useMemo(() => {
     const grouped: Record<string, typeof files> = {}
 
-    files.forEach(file => {
+    filteredByPlatform.forEach(file => {
       const category = extractCategory(file.name)
       if (!grouped[category]) {
         grouped[category] = []
@@ -67,10 +92,10 @@ export function DataExplorer() {
     )
 
     return { categories: sortedCategories, groupedFiles: grouped }
-  }, [files])
+  }, [filteredByPlatform])
 
   // 当前显示的文件
-  const displayFiles = activeTab === 'all' ? files : (groupedFiles[activeTab] || [])
+  const displayFiles = activeTab === 'all' ? filteredByPlatform : (groupedFiles[activeTab] || [])
 
   return (
     <div className="h-full flex flex-col">
@@ -96,9 +121,40 @@ export function DataExplorer() {
         </Button>
       </div>
 
+      {/* Platform Filter Tabs */}
+      {files.length > 0 && (
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
+          <span className="text-xs font-mono text-cyber-text-muted">平台:</span>
+          <button
+            onClick={() => { setActivePlatform('all'); setActiveTab('all') }}
+            className={`px-3 py-1 rounded-md text-xs font-mono transition-all ${
+              activePlatform === 'all'
+                ? 'bg-cyber-neon-cyan text-black font-bold'
+                : 'bg-cyber-bg-tertiary text-cyber-text-secondary hover:text-cyber-text-primary border border-cyber-border-subtle'
+            }`}
+          >
+            全部 ({files.length})
+          </button>
+          {platforms.map((platform) => (
+            <button
+              key={platform}
+              onClick={() => { setActivePlatform(platform); setActiveTab('all') }}
+              className={`px-3 py-1 rounded-md text-xs font-mono transition-all ${
+                activePlatform === platform
+                  ? 'bg-cyber-neon-cyan text-black font-bold'
+                  : 'bg-cyber-bg-tertiary text-cyber-text-secondary hover:text-cyber-text-primary border border-cyber-border-subtle'
+              }`}
+            >
+              {PLATFORM_LABELS[platform] || platform} ({platformFiles[platform].length})
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Category Tabs */}
-      {files.length > 0 && categories.length > 1 && (
+      {filteredByPlatform.length > 0 && categories.length > 1 && (
         <div className="flex items-center gap-2 mb-4 flex-wrap">
+          <span className="text-xs font-mono text-cyber-text-muted">类型:</span>
           <button
             onClick={() => setActiveTab('all')}
             className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all ${
@@ -107,7 +163,7 @@ export function DataExplorer() {
                 : 'bg-cyber-bg-tertiary text-cyber-text-secondary hover:text-cyber-text-primary border border-cyber-border-subtle hover:border-cyber-neon-cyan/50'
             }`}
           >
-            {t('explorer.allCategories')} ({files.length})
+            {t('explorer.allCategories')} ({filteredByPlatform.length})
           </button>
           {categories.map(category => (
             <button
