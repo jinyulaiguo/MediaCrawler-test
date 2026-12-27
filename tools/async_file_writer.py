@@ -21,11 +21,13 @@ import csv
 import json
 import os
 import pathlib
+import re
 from typing import Dict, List
 import aiofiles
 import config
 from tools.utils import utils
 from tools.words import AsyncWordCloudGenerator
+from var import source_keyword_var
 
 class AsyncFileWriter:
     def __init__(self, platform: str, crawler_type: str):
@@ -34,13 +36,24 @@ class AsyncFileWriter:
         self.crawler_type = crawler_type
         self.wordcloud_generator = AsyncWordCloudGenerator() if config.ENABLE_GET_WORDCLOUD else None
 
+    @staticmethod
+    def _sanitize_topic(keyword: str) -> str:
+        """将搜索主题清洗为安全的文件名片段。"""
+        cleaned = re.sub(r'[\\/:*?"<>|\s]+', '_', (keyword or '').strip()).strip('_')
+        return cleaned[:40]
+
     def _get_file_path(self, file_type: str, item_type: str) -> str:
         if config.SAVE_DATA_PATH:
             base_path = f"{config.SAVE_DATA_PATH}/{self.platform}/{file_type}"
         else:
             base_path = f"data/{self.platform}/{file_type}"
         pathlib.Path(base_path).mkdir(parents=True, exist_ok=True)
-        file_name = f"{self.crawler_type}_{item_type}_{utils.get_current_date()}.{file_type}"
+        topic = self._sanitize_topic(source_keyword_var.get())
+        if topic:
+            parts = [p for p in (self.crawler_type, topic, item_type, utils.get_current_date()) if p]
+            file_name = f"{'_'.join(parts)}.{file_type}"
+        else:
+            file_name = f"{self.crawler_type}_{item_type}_{utils.get_current_date()}.{file_type}"
         return f"{base_path}/{file_name}"
 
     async def write_to_csv(self, item: Dict, item_type: str):

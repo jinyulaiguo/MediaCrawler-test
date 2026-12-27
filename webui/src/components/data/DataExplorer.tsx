@@ -7,14 +7,19 @@ import { FileCard } from './FileCard'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 
-// 从文件名提取类别
+// 从文件名提取类别（兼容 {mode}_{topic}_{itemType}_{date} 与 {mode}_{itemType}_{date}）
 function extractCategory(filename: string): string {
-  // 文件名格式: search_comments_xxx, search_creators_xxx, search_videos_xxx 等
+  const knownTypes = ['comments', 'creators', 'videos', 'contents', 'notes', 'contacts', 'dynamics']
+  for (const itemType of knownTypes) {
+    if (filename.includes(`_${itemType}_`)) {
+      const prefix = filename.startsWith('creator_') ? 'creator' : 'search'
+      return `${prefix}_${itemType}`
+    }
+  }
   const match = filename.match(/^(search_\w+?)_/)
   if (match) {
     return match[1]
   }
-  // 其他格式尝试提取前缀
   const parts = filename.split('_')
   if (parts.length >= 2) {
     return `${parts[0]}_${parts[1]}`

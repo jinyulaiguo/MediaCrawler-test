@@ -151,11 +151,11 @@ async def test_ego_agent_full_flow_with_random_delay_and_max_notes(tmp_path: Pat
     assert all(3.0 <= d <= 8.0 for d in sleep_calls)
     assert mock_runner.await_count == 4
 
-    saved_notes = _read_jsonl(tmp_path, "search_contents_*.jsonl")
+    saved_notes = _read_jsonl(tmp_path, "search_AI工具_contents_*.jsonl")
     assert len(saved_notes) == 3
     detail_n1 = next(n for n in saved_notes if n["note_id"] == "n1" and n["title"] == "详情标题1")
     assert detail_n1["xsec_token"] == "tok_from_card"
-    saved_comments = _read_jsonl(tmp_path, "search_comments_*.jsonl")
+    saved_comments = _read_jsonl(tmp_path, "search_AI工具_comments_*.jsonl")
     assert len(saved_comments) == 1
     assert saved_comments[0]["content"] == "评论内容1"
 

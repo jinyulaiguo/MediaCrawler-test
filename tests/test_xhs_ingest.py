@@ -266,3 +266,33 @@ def test_cli_ingest_xhs(tmp_path: Path):
     out = json.loads(proc.stdout.strip())
     assert out["status"] == "ok"
     assert out["note_ids"] == ["cli_note_1"]
+
+
+@pytest.mark.asyncio
+async def test_topic_day_append_and_isolation(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    # 同一主题分两次写入 jsonl，应追加到同一个 search_AI工作流_contents_<day>.jsonl
+    await ingest_xhs_payload(_build_note_html("t1_a"), source_keyword="AI/工作流", save_option="jsonl")
+    await ingest_xhs_payload(_build_note_html("t1_b"), source_keyword="AI/工作流", save_option="jsonl")
+    # 另一主题应写入独立文件
+    await ingest_xhs_payload(_build_note_html("t2_a"), source_keyword="效率工具", save_option="jsonl")
+
+    # 同主题 json 格式也应支持安全追加
+    await ingest_xhs_payload(_build_note_html("j_a"), source_keyword="AI/工作流", save_option="json")
+    await ingest_xhs_payload(_build_note_html("j_b"), source_keyword="AI/工作流", save_option="json")
+
+    jsonl_files = sorted((tmp_path / "data" / "xhs" / "jsonl").glob("*.jsonl"))
+    assert [f.name.rsplit("_", 1)[0] for f in jsonl_files] == [
+        "search_AI_工作流_contents",
+        "search_效率工具_contents",
+    ]
+    t1_lines = [l for l in jsonl_files[0].read_text(encoding="utf-8").splitlines() if l.strip()]
+    t2_lines = [l for l in jsonl_files[1].read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert len(t1_lines) == 2
+    assert len(t2_lines) == 1
+
+    json_files = list((tmp_path / "data" / "xhs" / "json").glob("search_AI_工作流_contents_*.json"))
+    assert len(json_files) == 1
+    json_records = json.loads(json_files[0].read_text(encoding="utf-8"))
+    assert [r["note_id"] for r in json_records] == ["j_a", "j_b"]
