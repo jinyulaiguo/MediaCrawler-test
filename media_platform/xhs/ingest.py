@@ -19,7 +19,7 @@ from media_platform.xhs import media as xhs_media
 from media_platform.xhs.extractor import XiaoHongShuExtractor
 from store import xhs as xhs_store
 from tools import utils
-from var import source_keyword_var
+from var import crawler_type_var, source_keyword_var
 
 PayloadType = Literal[
     "auto",
@@ -210,12 +210,19 @@ def _extract_notes_from_html(
 
 @asynccontextmanager
 async def _scoped_store_context(source_keyword: str, save_option: Optional[str]):
-    """安全注入关键词上下文与存储格式配置，退出时自动还原。"""
+    """安全注入关键词、任务类型上下文与存储格式配置，退出时自动还原。"""
     kw_token = source_keyword_var.set(source_keyword)
+    ct_token = (
+        crawler_type_var.set("search" if source_keyword else "detail")
+        if not crawler_type_var.get()
+        else None
+    )
     if not save_option:
         try:
             yield
         finally:
+            if ct_token is not None:
+                crawler_type_var.reset(ct_token)
             source_keyword_var.reset(kw_token)
         return
 
@@ -226,6 +233,8 @@ async def _scoped_store_context(source_keyword: str, save_option: Optional[str])
             yield
         finally:
             config.SAVE_DATA_OPTION = prev_save_option
+            if ct_token is not None:
+                crawler_type_var.reset(ct_token)
             source_keyword_var.reset(kw_token)
 
 

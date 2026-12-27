@@ -58,6 +58,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-comments", action="store_true", help="跳过一级评论落盘")
     parser.add_argument("--no-sub-comments", action="store_true", help="跳过二级子评论落盘")
     parser.add_argument("--enable-media", action="store_true", help="同步下载关联图片/视频")
+    parser.add_argument(
+        "--max-comment-scrolls",
+        type=int,
+        default=0,
+        help="每条笔记详情评论区额外滚动翻页次数（默认 0 仅采首屏）",
+    )
     return parser
 
 
@@ -77,6 +83,7 @@ async def _run(args: argparse.Namespace) -> int:
         enable_comments=not args.no_comments,
         enable_sub_comments=not args.no_sub_comments,
         enable_media=args.enable_media,
+        max_comment_scrolls=args.max_comment_scrolls,
     )
     report = await run_xhs_ego_agent(cfg)
     print(json.dumps(report.to_dict(), ensure_ascii=False))

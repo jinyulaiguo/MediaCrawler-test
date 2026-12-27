@@ -37,9 +37,9 @@ async def test_ego_agent_full_flow_with_random_delay_and_max_notes(tmp_path: Pat
             "loginRequired": False,
             "hitRisk": None,
             "cards": [
-                {"note_id": "n1", "href": "/explore/n1"},
-                {"note_id": "n2", "href": "/explore/n2"},
-                {"note_id": "n3", "href": "/explore/n3"},
+                {"note_id": "n1", "href": "/explore/n1?xsec_token=tok_from_card", "xsec_token": "tok_from_card"},
+                {"note_id": "n2", "href": "/explore/n2", "xsec_token": ""},
+                {"note_id": "n3", "href": "/explore/n3", "xsec_token": ""},
             ],
             "captured": [
                 {
@@ -151,9 +151,11 @@ async def test_ego_agent_full_flow_with_random_delay_and_max_notes(tmp_path: Pat
     assert all(3.0 <= d <= 8.0 for d in sleep_calls)
     assert mock_runner.await_count == 4
 
-    saved_notes = _read_jsonl(tmp_path, "*contents*.jsonl")
+    saved_notes = _read_jsonl(tmp_path, "search_contents_*.jsonl")
     assert len(saved_notes) == 3
-    saved_comments = _read_jsonl(tmp_path, "*comments*.jsonl")
+    detail_n1 = next(n for n in saved_notes if n["note_id"] == "n1" and n["title"] == "详情标题1")
+    assert detail_n1["xsec_token"] == "tok_from_card"
+    saved_comments = _read_jsonl(tmp_path, "search_comments_*.jsonl")
     assert len(saved_comments) == 1
     assert saved_comments[0]["content"] == "评论内容1"
 

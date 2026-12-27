@@ -81,6 +81,7 @@ class XhsEgoAgentConfig:
     enable_comments: bool = True
     enable_sub_comments: bool = True
     enable_media: bool = False
+    max_comment_scrolls: int = 0
 
 
 @dataclass
@@ -159,9 +160,14 @@ const result = await page.evaluate((limit) => {{
     const clickTarget = isVisible(img) ? img : (isVisible(link) ? link : (isVisible(cardEl) ? cardEl : null));
     if (!clickTarget) continue;
 
+    let xsecToken = "";
+    try {{
+      xsecToken = new URL(href, location.origin).searchParams.get("xsec_token") || "";
+    }} catch (_) {{}}
+
     seen.add(noteId);
     clickTarget.setAttribute("data-mc-note-id", noteId);
-    cards.push({{ note_id: noteId, href }});
+    cards.push({{ note_id: noteId, href, xsec_token: xsecToken }});
   }}
 
   const captured = Array.isArray(window.__mc_captured) ? window.__mc_captured.splice(0) : [];
@@ -172,12 +178,20 @@ console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(result));
 """
 
 
-def _build_detail_round_script(space_name: str, note_id: str) -> str:
-    """构造单条笔记点击脚本：滚入视野、点击打开详情、捕获 Feed/评论或 HTML 并关闭浮层。"""
+def _build_detail_round_script(
+    space_name: str,
+    note_id: str,
+    *,
+    max_comment_scrolls: int = 0,
+    expand_sub_comments: bool = True,
+) -> str:
+    """构造单条笔记点击脚本：滚入视野、点击打开详情、可选滚动加载更多评论并关闭浮层。"""
     return f"""
 const SPACE = {json.dumps(space_name)};
 const NOTE_ID = {json.dumps(note_id)};
 const HOOK_JS = {json.dumps(_HOOK_INSTALL_JS)};
+const MAX_COMMENT_SCROLLS = {int(max_comment_scrolls)};
+const EXPAND_SUB = {json.dumps(bool(expand_sub_comments))};
 
 const task = await useTaskSpace(SPACE);
 const page = task.page("p1");
@@ -217,6 +231,22 @@ if (!prep.found) {{
 
   // 短暂等待同批评论请求落入缓冲器
   await page.waitForTimeout(800);
+
+  for (let s = 0; s < MAX_COMMENT_SCROLLS; s++) {{
+    await page.evaluate((expandSub) => {{
+      const scroller = document.querySelector(".note-scroller, .comments-container, .interaction-container");
+      if (scroller) {{
+        scroller.scrollBy({{ top: 600 + Math.floor(Math.random() * 350), behavior: "smooth" }});
+      }} else {{
+        window.scrollBy({{ top: 600, behavior: "smooth" }});
+      }}
+      if (expandSub) {{
+        const btns = [...document.querySelectorAll(".show-more")].slice(0, 2);
+        btns.forEach((b) => b.click());
+      }}
+    }}, EXPAND_SUB);
+    await page.waitForTimeout(1000 + Math.floor(Math.random() * 500));
+  }}
 
   const detail = await page.evaluate((nid) => {{
     const text = document.body?.innerText || "";
@@ -287,6 +317,7 @@ async def _ingest_captured_items(
     *,
     keyword: str,
     note_id: Optional[str],
+    xsec_token: Optional[str] = None,
     cfg: XhsEgoAgentConfig,
     report: XhsEgoAgentReport,
 ) -> bool:
@@ -298,6 +329,7 @@ async def _ingest_captured_items(
         res = await ingest_xhs_payload(
             data,
             note_id=note_id,
+            xsec_token=xsec_token,
             source_keyword=keyword,
             save_option=cfg.save_option,
             enable_comments=cfg.enable_comments,
@@ -367,12 +399,18 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                     break
 
                 note_id = card["note_id"]
+                card_xsec_token = card.get("xsec_token") or None
                 delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
                 utils.logger.info(f"[xhs.ego_agent] 等待 {delay:.2f}s 后打开笔记 {note_id}")
                 await asyncio.sleep(delay)
 
                 detail_res = await _run_ego_nodejs(
-                    _build_detail_round_script(cfg.space_name, note_id)
+                    _build_detail_round_script(
+                        cfg.space_name,
+                        note_id,
+                        max_comment_scrolls=cfg.max_comment_scrolls,
+                        expand_sub_comments=cfg.enable_sub_comments,
+                    )
                 )
                 if not detail_res.get("found"):
                     utils.logger.warning(f"[xhs.ego_agent] 未找到卡片元素 {note_id}，跳过")
@@ -396,6 +434,7 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                     detail_res.get("captured", []),
                     keyword=keyword,
                     note_id=note_id,
+                    xsec_token=card_xsec_token,
                     cfg=cfg,
                     report=report,
                 ):
@@ -407,6 +446,7 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
                         html,
                         payload_type="note_html",
                         note_id=note_id,
+                        xsec_token=card_xsec_token,
                         source_keyword=keyword,
                         save_option=cfg.save_option,
                         enable_comments=cfg.enable_comments,
