@@ -1,9 +1,7 @@
-import { Bug, ShieldAlert } from 'lucide-react'
+import { Bug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCrawlerStore } from '@/store/crawlerStore'
 import { useCrawlerStatus, usePlatforms } from '@/hooks/useCrawler'
-import { LanguageSwitch } from './LanguageSwitch'
-import { ThemeToggle } from './ThemeToggle'
 
 interface SidebarProps {
   onShowDisclaimer?: () => void
@@ -19,7 +17,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   zhihu: '知乎',
 }
 
-export function Sidebar({ onShowDisclaimer }: SidebarProps) {
+export function Sidebar(_props: SidebarProps) {
   const { t } = useTranslation()
   const status = useCrawlerStore((state) => state.status)
   const config = useCrawlerStore((state) => state.config)
@@ -82,20 +80,8 @@ export function Sidebar({ onShowDisclaimer }: SidebarProps) {
           })}
         </nav>
 
-        {/* Right: Quiet Utilities */}
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={onShowDisclaimer}
-            title="查看合规与免责声明"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-cyber-text-muted hover:text-cyber-text-primary hover:bg-cyber-bg-secondary transition-colors"
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">合规</span>
-          </button>
-          <ThemeToggle />
-          <LanguageSwitch />
-        </div>
+        {/* Right spacer to keep platform tabs balanced */}
+        <div className="hidden md:block w-[160px] flex-shrink-0" />
       </div>
     </header>
   )
