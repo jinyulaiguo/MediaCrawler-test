@@ -1,8 +1,7 @@
-import { Bug, Wifi, AlertTriangle, Github } from 'lucide-react'
+import { Bug, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/badge'
 import { useCrawlerStore } from '@/store/crawlerStore'
-import { useCrawlerStatus } from '@/hooks/useCrawler'
+import { useCrawlerStatus, usePlatforms } from '@/hooks/useCrawler'
 import { LanguageSwitch } from './LanguageSwitch'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -10,77 +9,92 @@ interface SidebarProps {
   onShowDisclaimer?: () => void
 }
 
+const PLATFORM_LABELS: Record<string, string> = {
+  xhs: '小红书',
+  dy: '抖音',
+  ks: '快手',
+  bili: 'B站',
+  wb: '微博',
+  tieba: '贴吧',
+  zhihu: '知乎',
+}
+
 export function Sidebar({ onShowDisclaimer }: SidebarProps) {
   const { t } = useTranslation()
-  const { t: tLicense } = useTranslation('license')
   const status = useCrawlerStore((state) => state.status)
+  const config = useCrawlerStore((state) => state.config)
+  const updateConfig = useCrawlerStore((state) => state.updateConfig)
+  const { data: platforms } = usePlatforms()
 
   // Poll status
   useCrawlerStatus()
 
   const isRunning = status === 'running'
+  const isDisabled = isRunning || status === 'stopping'
 
   return (
-    <header className="h-14 flex-shrink-0 glass-panel border-b border-cyber-border-subtle relative z-10">
-      <div className="h-full px-4 flex items-center justify-between">
-        {/* Left: Logo and GitHub Star */}
-        <div className="flex items-center gap-3">
-          <Bug className="w-5 h-5 text-cyber-neon-cyan" />
-          <span className="font-mono font-bold text-cyber-text-primary tracking-wider text-sm">
+    <header className="h-12 flex-shrink-0 bg-cyber-bg-panel/90 backdrop-blur border-b border-cyber-border-subtle relative z-10">
+      <div className="h-full px-4 flex items-center justify-between gap-4">
+        {/* Left: Brand + Status Dot */}
+        <div className="flex items-center gap-2.5 flex-shrink-0">
+          <Bug className="w-4 h-4 text-cyber-neon-cyan" />
+          <span className="font-semibold text-cyber-text-primary tracking-tight text-sm">
             MediaCrawler
           </span>
-          <a
-            href="https://github.com/NanmiCoder/MediaCrawler"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-cyber-border-subtle hover:border-cyber-neon-cyan hover:shadow-glow-cyan-sm transition-all bg-cyber-bg-tertiary"
+          <span
+            className={`inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-full border ${
+              isRunning
+                ? 'border-cyber-neon-green/40 bg-cyber-neon-green/10 text-cyber-neon-green'
+                : 'border-cyber-border-subtle bg-cyber-bg-secondary text-cyber-text-muted'
+            }`}
           >
-            <Github className="w-4 h-4 text-cyber-text-secondary" />
-            <span className="text-xs font-mono text-cyber-text-secondary">Star</span>
-          </a>
-          {isRunning && (
-            <Badge variant="running" className="text-[10px]">
-              {t('status.active')}
-            </Badge>
-          )}
-          {isRunning && (
-            <span className="w-2 h-2 bg-cyber-neon-green rounded-full shadow-glow-green-sm animate-pulse-fast" />
-          )}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isRunning ? 'bg-cyber-neon-green animate-pulse' : 'bg-cyber-text-muted'
+              }`}
+            />
+            {isRunning ? t('status.active') : '待命'}
+          </span>
         </div>
 
-        {/* Center: Warning Text */}
-        <button
-          onClick={onShowDisclaimer}
-          className="flex items-center gap-3 px-4 py-1.5 rounded-lg border border-cyber-neon-orange/50 bg-cyber-neon-orange/10 hover:bg-cyber-neon-orange/20 transition-all cursor-pointer"
+        {/* Center: Direct Platform Tabs */}
+        <nav
+          aria-label="采集平台选择"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1"
         >
-          <AlertTriangle className="w-4 h-4 text-cyber-neon-orange flex-shrink-0" />
-          <div className="flex items-center gap-4 text-xs font-mono">
-            <span className="text-cyber-neon-orange">
-              <span className="text-cyber-neon-pink font-bold">1.</span> {tLicense('content.line1')}
-            </span>
-            <span className="text-cyber-neon-orange">
-              <span className="text-cyber-neon-pink font-bold">2.</span> {tLicense('content.line2')}
-            </span>
-          </div>
-        </button>
+          {(platforms || []).map((p) => {
+            const active = config.platform === p.value
+            return (
+              <button
+                key={p.value}
+                type="button"
+                disabled={isDisabled}
+                onClick={() => updateConfig({ platform: p.value })}
+                className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-cyber-neon-cyan/15 text-cyber-neon-cyan border border-cyber-neon-cyan/40'
+                    : 'text-cyber-text-secondary hover:text-cyber-text-primary hover:bg-cyber-bg-secondary border border-transparent'
+                } disabled:opacity-50 disabled:cursor-not-allowed`}
+              >
+                {PLATFORM_LABELS[p.value] || p.label}
+              </button>
+            )
+          })}
+        </nav>
 
-        {/* Right: Actions and Status */}
-        <div className="flex items-center gap-3">
-          {/* Theme Toggle */}
+        {/* Right: Quiet Utilities */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            onClick={onShowDisclaimer}
+            title="查看合规与免责声明"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-cyber-text-muted hover:text-cyber-text-primary hover:bg-cyber-bg-secondary transition-colors"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">合规</span>
+          </button>
           <ThemeToggle />
-          {/* Language Switch */}
           <LanguageSwitch />
-
-          {/* Status Info */}
-          <div className="hidden lg:flex items-center gap-2 text-xs font-mono">
-            <span className="text-cyber-text-muted">{t('sidebar.api')}:</span>
-            <span className="text-cyber-neon-green">v1.0.0</span>
-            <div className="flex items-center gap-1.5">
-              <Wifi className="w-3 h-3 text-cyber-text-secondary" />
-              <span className="text-cyber-text-secondary">{t('sidebar.local')}</span>
-              <span className="status-dot status-dot-online" />
-            </div>
-          </div>
         </div>
       </div>
     </header>
