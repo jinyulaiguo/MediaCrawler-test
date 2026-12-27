@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Search } from 'lucide-react'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Input } from '@/components/ui/input'
 
 interface DataPreviewTableProps {
@@ -39,7 +38,7 @@ export function DataPreviewTable({ data, columns: propColumns }: DataPreviewTabl
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full min-h-0 flex flex-col">
       {/* 搜索栏 */}
       <div className="flex-shrink-0 mb-3">
         <div className="relative">
@@ -53,45 +52,43 @@ export function DataPreviewTable({ data, columns: propColumns }: DataPreviewTabl
         </div>
       </div>
 
-      {/* 表格 */}
-      <ScrollArea className="flex-1 border border-cyber-border-DEFAULT rounded-lg">
-        <div className="min-w-full">
-          <table className="w-full text-xs font-mono">
-            <thead className="sticky top-0 bg-cyber-bg-tertiary border-b border-cyber-border-DEFAULT">
-              <tr>
-                <th className="px-3 py-2 text-left text-cyber-text-muted w-12">#</th>
+      {/* 表格（原生双向滚动容器，确保横向/纵向滚轮稳定可用） */}
+      <div className="flex-1 min-h-0 overflow-auto border border-cyber-border-DEFAULT rounded-lg">
+        <table className="w-max min-w-full text-xs font-mono">
+          <thead className="sticky top-0 z-10 bg-cyber-bg-tertiary border-b border-cyber-border-DEFAULT">
+            <tr>
+              <th className="px-3 py-2 text-left text-cyber-text-muted w-12">#</th>
+              {columns.map((col) => (
+                <th
+                  key={col}
+                  className="px-3 py-2 text-left text-cyber-neon-cyan whitespace-nowrap"
+                >
+                  {col}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filteredData.map((row, idx) => (
+              <tr
+                key={idx}
+                className="border-b border-cyber-border-subtle hover:bg-cyber-bg-elevated/50 transition-colors"
+              >
+                <td className="px-3 py-2 text-cyber-text-muted">{idx + 1}</td>
                 {columns.map((col) => (
-                  <th
+                  <td
                     key={col}
-                    className="px-3 py-2 text-left text-cyber-neon-cyan whitespace-nowrap"
+                    className="px-3 py-2 text-cyber-text-primary max-w-xs truncate"
+                    title={formatCellValue(row[col])}
                   >
-                    {col}
-                  </th>
+                    {formatCellValue(row[col])}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {filteredData.map((row, idx) => (
-                <tr
-                  key={idx}
-                  className="border-b border-cyber-border-subtle hover:bg-cyber-bg-elevated/50 transition-colors"
-                >
-                  <td className="px-3 py-2 text-cyber-text-muted">{idx + 1}</td>
-                  {columns.map((col) => (
-                    <td
-                      key={col}
-                      className="px-3 py-2 text-cyber-text-primary max-w-xs truncate"
-                      title={formatCellValue(row[col])}
-                    >
-                      {formatCellValue(row[col])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </ScrollArea>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {/* 过滤结果提示 */}
       {searchTerm && (
