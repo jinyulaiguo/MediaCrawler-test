@@ -204,3 +204,4 @@ browser_data/
 **/.web_topic_profile_migration_v2.json
 *.mcprofile.lock
 edge_managed_user_data/
+docs/
