@@ -34,6 +34,8 @@ class PlatformEnum(str, Enum):
     TIEBA = "tieba"
     ZHIHU = "zhihu"
     XIANYU = "xy"
+    BOSS = "boss"
+    X = "x"
 
 
 class LoginTypeEnum(str, Enum):
@@ -100,6 +102,19 @@ class CrawlerStartRequest(BaseModel):
     xy_price_min: str = ""
     xy_price_max: str = ""
     xy_quick_tags: str = ""
+    boss_city: str = "100010000"
+    boss_job_type: str = "0"
+    boss_salary: str = "0"
+    boss_experience: str = "0"
+    boss_degree: str = "0"
+    boss_scale: str = "0"
+    boss_stage: str = "0"
+    x_sort_tab: str = "top"
+    x_lang: str = "all"
+    x_min_faves: int = 0
+    x_min_retweets: int = 0
+    x_since: str = ""
+    x_until: str = ""
 
     def resolved_platforms(self) -> List[PlatformEnum]:
         """Return deduplicated ordered platform list."""

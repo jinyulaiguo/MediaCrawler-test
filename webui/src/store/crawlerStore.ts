@@ -89,6 +89,19 @@ const defaultConfig: CrawlerConfig = {
   xy_price_min: '',
   xy_price_max: '',
   xy_quick_tags: '',
+  boss_city: '100010000',
+  boss_job_type: '0',
+  boss_salary: '0',
+  boss_experience: '0',
+  boss_degree: '0',
+  boss_scale: '0',
+  boss_stage: '0',
+  x_sort_tab: 'top',
+  x_lang: 'all',
+  x_min_faves: 0,
+  x_min_retweets: 0,
+  x_since: '',
+  x_until: '',
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -143,7 +156,10 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
         ...state.config,
         platforms: [platform],
         platform,
-        engine: platform === 'xy' ? 'ego_lite' : state.config.engine,
+        engine:
+          platform === 'xy' || platform === 'boss' || platform === 'x'
+            ? 'ego_lite'
+            : state.config.engine,
       },
     })),
 

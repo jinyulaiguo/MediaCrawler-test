@@ -176,6 +176,128 @@ const XY_QUICK_TAGS = [
   '转卖',
 ]
 
+const BOSS_FILTER_DEFS: {
+  key:
+    | 'boss_city'
+    | 'boss_job_type'
+    | 'boss_salary'
+    | 'boss_experience'
+    | 'boss_degree'
+    | 'boss_scale'
+    | 'boss_stage'
+  label: string
+  defaultValue: string
+  options: { value: string; label: string }[]
+}[] = [
+  {
+    key: 'boss_city',
+    label: '城市',
+    defaultValue: '100010000',
+    options: [
+      { value: '100010000', label: '全国' },
+      { value: '101010100', label: '北京' },
+      { value: '101020100', label: '上海' },
+      { value: '101280100', label: '广州' },
+      { value: '101280600', label: '深圳' },
+      { value: '101210100', label: '杭州' },
+      { value: '101110100', label: '西安' },
+      { value: '101270100', label: '成都' },
+      { value: '101200100', label: '武汉' },
+      { value: '101190400', label: '苏州' },
+      { value: '101250100', label: '长沙' },
+      { value: '101040100', label: '重庆' },
+      { value: '101030100', label: '天津' },
+      { value: '101230200', label: '厦门' },
+      { value: '101180100', label: '郑州' },
+    ],
+  },
+  {
+    key: 'boss_job_type',
+    label: '求职类型',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '1901', label: '全职' },
+      { value: '1903', label: '兼职' },
+    ],
+  },
+  {
+    key: 'boss_salary',
+    label: '薪资待遇',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '402', label: '3K以下' },
+      { value: '403', label: '3-5K' },
+      { value: '404', label: '5-10K' },
+      { value: '405', label: '10-20K' },
+      { value: '406', label: '20-50K' },
+      { value: '407', label: '50K以上' },
+    ],
+  },
+  {
+    key: 'boss_experience',
+    label: '工作经验',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '108', label: '在校生' },
+      { value: '102', label: '应届生' },
+      { value: '101', label: '经验不限' },
+      { value: '103', label: '1年以内' },
+      { value: '104', label: '1-3年' },
+      { value: '105', label: '3-5年' },
+      { value: '106', label: '5-10年' },
+      { value: '107', label: '10年以上' },
+    ],
+  },
+  {
+    key: 'boss_degree',
+    label: '学历要求',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '209', label: '初中及以下' },
+      { value: '208', label: '中专/中技' },
+      { value: '206', label: '高中' },
+      { value: '202', label: '大专' },
+      { value: '203', label: '本科' },
+      { value: '204', label: '硕士' },
+      { value: '205', label: '博士' },
+    ],
+  },
+  {
+    key: 'boss_scale',
+    label: '公司规模',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '301', label: '0-20人' },
+      { value: '302', label: '20-99人' },
+      { value: '303', label: '100-499人' },
+      { value: '304', label: '500-999人' },
+      { value: '305', label: '1000-9999人' },
+      { value: '306', label: '10000人以上' },
+    ],
+  },
+  {
+    key: 'boss_stage',
+    label: '融资阶段',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '801', label: '未融资' },
+      { value: '802', label: '天使轮' },
+      { value: '803', label: 'A轮' },
+      { value: '804', label: 'B轮' },
+      { value: '805', label: 'C轮' },
+      { value: '806', label: 'D轮及以上' },
+      { value: '807', label: '已上市' },
+      { value: '808', label: '不需要融资' },
+    ],
+  },
+]
+
 export function CrawlerConfigPanel() {
   const { t } = useTranslation('config')
   const [showParams, setShowParams] = useState(false)
@@ -196,9 +318,9 @@ export function CrawlerConfigPanel() {
   const hasActiveTasks = runningCount > 0 || queuedCount > 0
   const isDisabled = false
   const isBusy = isStarting || isStopping
-  const hasOnlyEgoLite = selectedPlatform === 'xy'
+  const hasOnlyEgoLite = selectedPlatform === 'xy' || selectedPlatform === 'boss' || selectedPlatform === 'x'
   const hasUnsupportedEgoLite =
-    config.engine === 'ego_lite' && !['xhs', 'dy', 'xy'].includes(selectedPlatform)
+    config.engine === 'ego_lite' && !['xhs', 'dy', 'xy', 'boss', 'x'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -319,7 +441,7 @@ export function CrawlerConfigPanel() {
                   key={eng.value}
                   type="button"
                   disabled={engDisabled}
-                  title={engDisabled ? '闲鱼仅支持 ego-lite 引擎' : undefined}
+                  title={engDisabled ? '当前平台仅支持 ego-lite 引擎' : undefined}
                   onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                     active
@@ -682,6 +804,124 @@ export function CrawlerConfigPanel() {
                     )
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform === 'boss' && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-4 gap-3">
+              {BOSS_FILTER_DEFS.map((def) => (
+                <div key={def.key} className="space-y-1">
+                  <Label className="text-[11px] text-cyber-text-secondary">
+                    BOSS直聘 · {def.label}
+                  </Label>
+                  <Select
+                    value={config[def.key] || def.defaultValue}
+                    onValueChange={(value) => updateConfig({ [def.key]: value })}
+                    disabled={isDisabled}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {def.options.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {selectedPlatform === 'x' && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-6 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 排序分类</Label>
+                <Select
+                  value={config.x_sort_tab || 'top'}
+                  onValueChange={(value) => updateConfig({ x_sort_tab: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="top">热门 (Top)</SelectItem>
+                    <SelectItem value="live">最新 (Latest)</SelectItem>
+                    <SelectItem value="image">图片 (Media)</SelectItem>
+                    <SelectItem value="video">视频 (Video)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 语言</Label>
+                <Select
+                  value={config.x_lang || 'all'}
+                  onValueChange={(value) => updateConfig({ x_lang: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">不限</SelectItem>
+                    <SelectItem value="zh">中文 (zh)</SelectItem>
+                    <SelectItem value="en">英文 (en)</SelectItem>
+                    <SelectItem value="ja">日文 (ja)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 最低点赞</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={config.x_min_faves || ''}
+                  onChange={(e) => updateConfig({ x_min_faves: parseInt(e.target.value, 10) || 0 })}
+                  disabled={isDisabled}
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 最低转发</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={config.x_min_retweets || ''}
+                  onChange={(e) => updateConfig({ x_min_retweets: parseInt(e.target.value, 10) || 0 })}
+                  disabled={isDisabled}
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 起始日期</Label>
+                <Input
+                  type="date"
+                  value={config.x_since || ''}
+                  onChange={(e) => updateConfig({ x_since: e.target.value })}
+                  disabled={isDisabled}
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">X · 截止日期</Label>
+                <Input
+                  type="date"
+                  value={config.x_until || ''}
+                  onChange={(e) => updateConfig({ x_until: e.target.value })}
+                  disabled={isDisabled}
+                  className="h-8 text-xs"
+                />
               </div>
             </div>
           )}

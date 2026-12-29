@@ -34,6 +34,8 @@ _PRIMARY_ID_KEYS = (
     "note_id",
     "aweme_id",
     "item_id",
+    "job_id",
+    "tweet_id",
     "video_id",
     "bvid",
     "aid",

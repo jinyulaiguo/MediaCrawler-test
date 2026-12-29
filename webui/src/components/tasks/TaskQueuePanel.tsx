@@ -17,6 +17,8 @@ const PLATFORM_LABELS: Record<string, string> = {
   tieba: '贴吧',
   zhihu: '知乎',
   xy: '闲鱼',
+  boss: 'BOSS直聘',
+  x: 'X',
 }
 
 const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {

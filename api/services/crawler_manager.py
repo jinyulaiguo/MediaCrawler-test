@@ -31,8 +31,10 @@ SUPPORTED_EGO_LITE_PLATFORMS = {
     PlatformEnum.XHS.value,
     PlatformEnum.DOUYIN.value,
     PlatformEnum.XIANYU.value,
+    PlatformEnum.BOSS.value,
+    PlatformEnum.X.value,
 }
-ONLY_EGO_LITE_PLATFORMS = {PlatformEnum.XIANYU.value}
+ONLY_EGO_LITE_PLATFORMS = {PlatformEnum.XIANYU.value, PlatformEnum.BOSS.value, PlatformEnum.X.value}
 
 
 class CrawlerManager:
@@ -420,6 +422,8 @@ class CrawlerManager:
                 PlatformEnum.XHS.value: "run_xhs_ego_agent.py",
                 PlatformEnum.DOUYIN.value: "run_dy_ego_agent.py",
                 PlatformEnum.XIANYU.value: "run_xy_ego_agent.py",
+                PlatformEnum.BOSS.value: "run_boss_ego_agent.py",
+                PlatformEnum.X.value: "run_x_ego_agent.py",
             }
             script_name = script_map[platform]
             cmd = [
@@ -442,6 +446,29 @@ class CrawlerManager:
                     cmd.extend(["--price-max", config.xy_price_max])
                 if config.xy_quick_tags:
                     cmd.extend(["--quick-tags", config.xy_quick_tags])
+                return cmd
+            if platform == PlatformEnum.BOSS.value:
+                cmd.extend(["--city", config.boss_city or "100010000"])
+                cmd.extend(["--job-type", config.boss_job_type or "0"])
+                cmd.extend(["--salary", config.boss_salary or "0"])
+                cmd.extend(["--experience", config.boss_experience or "0"])
+                cmd.extend(["--degree", config.boss_degree or "0"])
+                cmd.extend(["--scale", config.boss_scale or "0"])
+                cmd.extend(["--stage", config.boss_stage or "0"])
+                return cmd
+            if platform == PlatformEnum.X.value:
+                if not config.enable_comments:
+                    cmd.append("--no-comments")
+                cmd.extend(["--sort-tab", config.x_sort_tab or "top"])
+                cmd.extend(["--lang", config.x_lang or "all"])
+                if config.x_min_faves > 0:
+                    cmd.extend(["--min-faves", str(config.x_min_faves)])
+                if config.x_min_retweets > 0:
+                    cmd.extend(["--min-retweets", str(config.x_min_retweets)])
+                if config.x_since:
+                    cmd.extend(["--since", config.x_since])
+                if config.x_until:
+                    cmd.extend(["--until", config.x_until])
                 return cmd
             if not config.enable_comments:
                 cmd.append("--no-comments")

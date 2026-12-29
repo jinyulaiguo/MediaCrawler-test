@@ -161,6 +161,8 @@ async def get_platforms():
             {"value": "tieba", "label": "Baidu Tieba", "icon": "messages-square"},
             {"value": "zhihu", "label": "Zhihu", "icon": "help-circle"},
             {"value": "xy", "label": "Xianyu", "icon": "shopping-bag"},
+            {"value": "boss", "label": "Boss Zhipin", "icon": "briefcase"},
+            {"value": "x", "label": "X (Twitter)", "icon": "twitter"},
         ]
     }
 

@@ -257,13 +257,29 @@ async def get_data_stats():
                 file_type = file_path.suffix[1:].lower()
                 stats["by_type"][file_type] = stats["by_type"].get(file_type, 0) + 1
 
-                # Statistics by platform (inferred from path)
-                rel_path = str(file_path.relative_to(DATA_DIR))
-                for platform in ["xhs", "dy", "ks", "bili", "wb", "tieba", "zhihu", "xianyu", "xy"]:
-                    if platform in rel_path.lower():
-                        norm_platform = "xy" if platform == "xianyu" else platform
-                        stats["by_platform"][norm_platform] = stats["by_platform"].get(norm_platform, 0) + 1
-                        break
+                # Statistics by platform (inferred from top-level directory under DATA_DIR)
+                rel_parts = file_path.relative_to(DATA_DIR).parts
+                top_dir = rel_parts[0].lower() if rel_parts else ""
+                platform_map = {
+                    "xhs": "xhs",
+                    "dy": "dy",
+                    "douyin": "dy",
+                    "ks": "ks",
+                    "kuaishou": "ks",
+                    "bili": "bili",
+                    "bilibili": "bili",
+                    "wb": "wb",
+                    "weibo": "wb",
+                    "tieba": "tieba",
+                    "zhihu": "zhihu",
+                    "xianyu": "xy",
+                    "xy": "xy",
+                    "boss": "boss",
+                    "x": "x",
+                }
+                norm_platform = platform_map.get(top_dir)
+                if norm_platform:
+                    stats["by_platform"][norm_platform] = stats["by_platform"].get(norm_platform, 0) + 1
             except Exception:
                 continue
 

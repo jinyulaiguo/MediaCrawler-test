@@ -28,6 +28,19 @@ export interface CrawlerConfig {
   xy_price_min?: string
   xy_price_max?: string
   xy_quick_tags?: string
+  boss_city?: string
+  boss_job_type?: string
+  boss_salary?: string
+  boss_experience?: string
+  boss_degree?: string
+  boss_scale?: string
+  boss_stage?: string
+  x_sort_tab?: string
+  x_lang?: string
+  x_min_faves?: number
+  x_min_retweets?: number
+  x_since?: string
+  x_until?: string
 }
 
 export interface CrawlerStatus {

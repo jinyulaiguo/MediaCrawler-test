@@ -1,4 +1,5 @@
-import { Bug } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bug, ChevronDown } from 'lucide-react'
 import { useCrawlerStore } from '@/store/crawlerStore'
 import { useCrawlerStatus, usePlatforms } from '@/hooks/useCrawler'
 
@@ -15,7 +16,11 @@ const PLATFORM_LABELS: Record<string, string> = {
   tieba: '贴吧',
   zhihu: '知乎',
   xy: '闲鱼',
+  boss: 'BOSS直聘',
+  x: 'X',
 }
+
+const MORE_PLATFORMS = new Set(['ks', 'bili', 'wb', 'tieba', 'zhihu'])
 
 export function Sidebar(_props: SidebarProps) {
   const status = useCrawlerStore((state) => state.status)
@@ -25,15 +30,32 @@ export function Sidebar(_props: SidebarProps) {
   const config = useCrawlerStore((state) => state.config)
   const selectPlatform = useCrawlerStore((state) => state.selectPlatform)
   const { data: platforms } = usePlatforms()
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [])
 
   // Poll status
   useCrawlerStatus()
 
   const activePlatform = config.platform || config.platforms?.[0] || 'xhs'
   const isRunning = status === 'running' || runningCount > 0
+  const allPlatforms = platforms || []
+  const primaryPlatforms = allPlatforms.filter((p) => !MORE_PLATFORMS.has(p.value))
+  const morePlatforms = allPlatforms.filter((p) => MORE_PLATFORMS.has(p.value))
+  const activeInMore = MORE_PLATFORMS.has(activePlatform)
+  const anyMoreRunning = morePlatforms.some((p) => runningPlatforms.includes(p.value))
 
   return (
-    <header className="h-12 flex-shrink-0 bg-cyber-bg-panel/90 backdrop-blur border-b border-cyber-border-subtle relative z-10">
+    <header className="h-12 flex-shrink-0 bg-cyber-bg-panel/90 backdrop-blur border-b border-cyber-border-subtle relative z-20">
       <div className="h-full px-4 flex items-center justify-between gap-4">
         {/* Left: Brand + Status Dot */}
         <div className="flex items-center gap-2.5 flex-shrink-0">
@@ -59,19 +81,22 @@ export function Sidebar(_props: SidebarProps) {
           </span>
         </div>
 
-        {/* Center: Single-Select Platform Tabs */}
+        {/* Center: Primary Platform Tabs + More Dropdown */}
         <nav
           aria-label="采集平台选择"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1"
+          className="flex items-center gap-1 py-1"
         >
-          {(platforms || []).map((p) => {
+          {primaryPlatforms.map((p) => {
             const active = activePlatform === p.value
             const platRunning = runningPlatforms.includes(p.value)
             return (
               <button
                 key={p.value}
                 type="button"
-                onClick={() => selectPlatform(p.value)}
+                onClick={() => {
+                  selectPlatform(p.value)
+                  setMoreOpen(false)
+                }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-cyber-neon-cyan/15 text-cyber-neon-cyan border border-cyber-neon-cyan/40'
@@ -85,6 +110,59 @@ export function Sidebar(_props: SidebarProps) {
               </button>
             )
           })}
+
+          {morePlatforms.length > 0 && (
+            <div className="relative" ref={moreRef}>
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  activeInMore
+                    ? 'bg-cyber-neon-cyan/15 text-cyber-neon-cyan border border-cyber-neon-cyan/40'
+                    : 'text-cyber-text-secondary hover:text-cyber-text-primary hover:bg-cyber-bg-secondary border border-transparent'
+                }`}
+              >
+                {anyMoreRunning && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyber-neon-green animate-pulse" />
+                )}
+                <span>
+                  {activeInMore
+                    ? `更多 (${PLATFORM_LABELS[activePlatform] || activePlatform})`
+                    : '更多'}
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {moreOpen && (
+                <div className="absolute left-0 top-full mt-1.5 min-w-[132px] py-1 rounded-lg bg-cyber-bg-panel border border-cyber-border-subtle shadow-lg z-30">
+                  {morePlatforms.map((p) => {
+                    const active = activePlatform === p.value
+                    const platRunning = runningPlatforms.includes(p.value)
+                    return (
+                      <button
+                        key={p.value}
+                        type="button"
+                        onClick={() => {
+                          selectPlatform(p.value)
+                          setMoreOpen(false)
+                        }}
+                        className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between transition-colors ${
+                          active
+                            ? 'bg-cyber-neon-cyan/15 text-cyber-neon-cyan font-medium'
+                            : 'text-cyber-text-secondary hover:text-cyber-text-primary hover:bg-cyber-bg-secondary'
+                        }`}
+                      >
+                        <span>{PLATFORM_LABELS[p.value] || p.label}</span>
+                        {platRunning && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-cyber-neon-green animate-pulse" />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Right summary */}
