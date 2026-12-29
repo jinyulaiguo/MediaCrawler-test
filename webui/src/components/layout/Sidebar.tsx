@@ -1,4 +1,4 @@
-import { Bug, Check } from 'lucide-react'
+import { Bug } from 'lucide-react'
 import { useCrawlerStore } from '@/store/crawlerStore'
 import { useCrawlerStatus, usePlatforms } from '@/hooks/useCrawler'
 
@@ -14,6 +14,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   wb: '微博',
   tieba: '贴吧',
   zhihu: '知乎',
+  xy: '闲鱼',
 }
 
 export function Sidebar(_props: SidebarProps) {
@@ -22,26 +23,14 @@ export function Sidebar(_props: SidebarProps) {
   const queuedCount = useCrawlerStore((state) => state.queuedCount)
   const runningPlatforms = useCrawlerStore((state) => state.runningPlatforms)
   const config = useCrawlerStore((state) => state.config)
-  const togglePlatform = useCrawlerStore((state) => state.togglePlatform)
-  const updateConfig = useCrawlerStore((state) => state.updateConfig)
+  const selectPlatform = useCrawlerStore((state) => state.selectPlatform)
   const { data: platforms } = usePlatforms()
 
   // Poll status
   useCrawlerStatus()
 
-  const selectedPlatforms = config.platforms?.length ? config.platforms : [config.platform]
-  const allValues = (platforms || []).map((p) => p.value)
-  const allSelected = allValues.length > 0 && allValues.every((v) => selectedPlatforms.includes(v))
+  const activePlatform = config.platform || config.platforms?.[0] || 'xhs'
   const isRunning = status === 'running' || runningCount > 0
-
-  const handleToggleAll = () => {
-    if (!allValues.length) return
-    if (allSelected) {
-      updateConfig({ platforms: ['xhs'], platform: 'xhs' })
-    } else {
-      updateConfig({ platforms: allValues, platform: allValues[0] })
-    }
-  }
 
   return (
     <header className="h-12 flex-shrink-0 bg-cyber-bg-panel/90 backdrop-blur border-b border-cyber-border-subtle relative z-10">
@@ -70,19 +59,19 @@ export function Sidebar(_props: SidebarProps) {
           </span>
         </div>
 
-        {/* Center: Multi-Select Platform Tabs */}
+        {/* Center: Single-Select Platform Tabs */}
         <nav
-          aria-label="采集平台多选"
+          aria-label="采集平台选择"
           className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1"
         >
           {(platforms || []).map((p) => {
-            const active = selectedPlatforms.includes(p.value)
+            const active = activePlatform === p.value
             const platRunning = runningPlatforms.includes(p.value)
             return (
               <button
                 key={p.value}
                 type="button"
-                onClick={() => togglePlatform(p.value)}
+                onClick={() => selectPlatform(p.value)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-cyber-neon-cyan/15 text-cyber-neon-cyan border border-cyber-neon-cyan/40'
@@ -93,24 +82,15 @@ export function Sidebar(_props: SidebarProps) {
                   <span className="w-1.5 h-1.5 rounded-full bg-cyber-neon-green animate-pulse" />
                 )}
                 <span>{PLATFORM_LABELS[p.value] || p.label}</span>
-                {active && <Check className="w-3 h-3 opacity-80" />}
               </button>
             )
           })}
-          {allValues.length > 1 && (
-            <button
-              type="button"
-              onClick={handleToggleAll}
-              className="ml-1 px-2 py-1 rounded-md text-[11px] font-mono text-cyber-text-muted hover:text-cyber-text-primary hover:bg-cyber-bg-secondary border border-cyber-border-subtle whitespace-nowrap"
-            >
-              {allSelected ? '仅小红书' : '全选'}
-            </button>
-          )}
         </nav>
 
         {/* Right summary */}
-        <div className="hidden md:flex items-center justify-end w-[160px] flex-shrink-0 text-[11px] font-mono text-cyber-text-muted">
-          已选 {selectedPlatforms.length} 个平台
+        <div className="hidden md:flex items-center justify-end w-[180px] flex-shrink-0 text-[11px] font-mono text-cyber-text-muted">
+          当前：{PLATFORM_LABELS[activePlatform] || activePlatform}
+          {runningPlatforms.length > 0 ? ` · ${runningPlatforms.length}平台并行` : ''}
         </div>
       </div>
     </header>

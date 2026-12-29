@@ -27,7 +27,9 @@ router = APIRouter(prefix="/crawler", tags=["crawler"])
 
 @router.post("/start")
 async def start_crawler(request: CrawlerStartRequest):
-    """Submit crawler task(s) across one or multiple platforms."""
+    """Submit a single-platform crawler task (queued per platform)."""
+    if request.platforms and len(set(request.platforms)) > 1:
+        raise HTTPException(status_code=400, detail="一次只能配置并提交一个平台")
     if request.crawler_type.value == "search" and not (request.keywords or "").strip():
         raise HTTPException(status_code=400, detail="至少需要提供一个搜索关键词")
     tasks = await crawler_manager.submit_tasks(request)

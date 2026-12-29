@@ -30,7 +30,7 @@ interface CrawlerState {
     runningPlatforms?: string[]
   ) => void
   setSelectedTaskId: (taskId: string | null) => void
-  togglePlatform: (platform: string) => void
+  selectPlatform: (platform: string) => void
   addLog: (log: LogEntry) => void
   setLogs: (logs: LogEntry[]) => void
   clearLogs: () => void
@@ -80,6 +80,15 @@ const defaultConfig: CrawlerConfig = {
   xhs_publish_time: 'all',
   xhs_search_scope: 'all',
   xhs_location: 'all',
+  dy_sort_type: '0',
+  dy_publish_time: '0',
+  dy_duration: 'all',
+  dy_search_scope: 'all',
+  dy_content_type: 'all',
+  xy_sort_type: 'default',
+  xy_price_min: '',
+  xy_price_max: '',
+  xy_quick_tags: '',
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -128,22 +137,15 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
 
   setSelectedTaskId: (taskId) => set({ selectedTaskId: taskId }),
 
-  togglePlatform: (platform) =>
-    set((state) => {
-      const current = state.config.platforms || [state.config.platform]
-      const exists = current.includes(platform)
-      let next = exists ? current.filter((p) => p !== platform) : [...current, platform]
-      if (next.length === 0) {
-        next = [platform]
-      }
-      return {
-        config: {
-          ...state.config,
-          platforms: next,
-          platform: next[0],
-        },
-      }
-    }),
+  selectPlatform: (platform) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        platforms: [platform],
+        platform,
+        engine: platform === 'xy' ? 'ego_lite' : state.config.engine,
+      },
+    })),
 
   addLog: (log) => {
     const { clearedAfterLogId, logs } = get()

@@ -48,6 +48,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   wb: '微博 (weibo)',
   tieba: '贴吧 (tieba)',
   zhihu: '知乎 (zhihu)',
+  xy: '闲鱼 (xianyu)',
 }
 
 export function DataExplorer() {

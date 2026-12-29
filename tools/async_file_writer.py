@@ -33,6 +33,7 @@ _PRIMARY_ID_KEYS = (
     "comment_id",
     "note_id",
     "aweme_id",
+    "item_id",
     "video_id",
     "bvid",
     "aid",

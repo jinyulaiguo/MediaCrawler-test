@@ -96,6 +96,86 @@ const XHS_FILTER_DEFS: {
   },
 ]
 
+const DY_FILTER_DEFS: {
+  key: 'dy_sort_type' | 'dy_publish_time' | 'dy_duration' | 'dy_search_scope' | 'dy_content_type'
+  label: string
+  defaultValue: string
+  options: { value: string; label: string }[]
+}[] = [
+  {
+    key: 'dy_sort_type',
+    label: '排序依据',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '综合排序' },
+      { value: '2', label: '最新发布' },
+      { value: '1', label: '最多点赞' },
+    ],
+  },
+  {
+    key: 'dy_publish_time',
+    label: '发布时间',
+    defaultValue: '0',
+    options: [
+      { value: '0', label: '不限' },
+      { value: '1', label: '一天内' },
+      { value: '7', label: '一周内' },
+      { value: '180', label: '半年内' },
+    ],
+  },
+  {
+    key: 'dy_duration',
+    label: '视频时长',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'under_1m', label: '1分钟以下' },
+      { value: '1_5m', label: '1-5分钟' },
+      { value: 'over_5m', label: '5分钟以上' },
+    ],
+  },
+  {
+    key: 'dy_search_scope',
+    label: '搜索范围',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'following', label: '关注的人' },
+      { value: 'viewed', label: '最近看过' },
+      { value: 'unviewed', label: '还未看过' },
+    ],
+  },
+  {
+    key: 'dy_content_type',
+    label: '内容形式',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: '不限' },
+      { value: 'video', label: '视频' },
+      { value: 'image', label: '图文' },
+    ],
+  },
+]
+
+const XY_SORT_OPTIONS = [
+  { value: 'default', label: '综合' },
+  { value: 'price_drop', label: '新降价' },
+  { value: 'latest', label: '新发布' },
+  { value: 'price_asc', label: '价格从低到高' },
+  { value: 'price_desc', label: '价格从高到低' },
+]
+
+const XY_QUICK_TAGS = [
+  '个人闲置',
+  '验货宝',
+  '验号担保',
+  '包邮',
+  '超赞鱼小铺',
+  '全新',
+  '严选',
+  '转卖',
+]
+
 export function CrawlerConfigPanel() {
   const { t } = useTranslation('config')
   const [showParams, setShowParams] = useState(false)
@@ -110,12 +190,15 @@ export function CrawlerConfigPanel() {
   const { mutate: startCrawler, isPending: isStarting } = useStartCrawler()
   const { mutate: stopCrawler, isPending: isStopping } = useStopCrawler()
 
-  const selectedPlatforms = config.platforms?.length ? config.platforms : [config.platform]
+  const runningPlatforms = useCrawlerStore((state) => state.runningPlatforms)
+  const selectedPlatform = config.platform || config.platforms?.[0] || 'xhs'
+  const isPlatformRunning = runningPlatforms.includes(selectedPlatform)
   const hasActiveTasks = runningCount > 0 || queuedCount > 0
   const isDisabled = false
   const isBusy = isStarting || isStopping
+  const hasOnlyEgoLite = selectedPlatform === 'xy'
   const hasUnsupportedEgoLite =
-    config.engine === 'ego_lite' && selectedPlatforms.some((p) => p !== 'xhs')
+    config.engine === 'ego_lite' && !['xhs', 'dy', 'xy'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -170,8 +253,17 @@ export function CrawlerConfigPanel() {
     : '不采评论'
 
   const activeXhsFilterLabels =
-    selectedPlatforms.includes('xhs') && config.crawler_type === 'search'
+    selectedPlatform === 'xhs' && config.crawler_type === 'search'
       ? XHS_FILTER_DEFS.map((def) => {
+          const val = config[def.key] || def.defaultValue
+          if (val === def.defaultValue) return null
+          return def.options.find((o) => o.value === val)?.label || val
+        }).filter((v): v is string => Boolean(v))
+      : []
+
+  const activeDyFilterLabels =
+    selectedPlatform === 'dy' && config.crawler_type === 'search'
+      ? DY_FILTER_DEFS.map((def) => {
           const val = config[def.key] || def.defaultValue
           if (val === def.defaultValue) return null
           return def.options.find((o) => o.value === val)?.label || val
@@ -180,12 +272,12 @@ export function CrawlerConfigPanel() {
 
   const summaryParts = [
     config.engine === 'ego_lite' ? 'ego-lite 混合' : '原生引擎',
-    `${selectedPlatforms.length} 平台`,
     `${SAVE_LABELS[config.save_option] || config.save_option.toUpperCase()} 保存`,
     LOGIN_LABELS[config.login_type] || config.login_type,
     commentSummary,
     config.enable_media ? '下载媒体' : '不下载媒体',
-    ...(activeXhsFilterLabels.length > 0 ? [`筛选:${activeXhsFilterLabels.join('/')}`] : []),
+    ...(activeXhsFilterLabels.length > 0 ? [`小红书筛选:${activeXhsFilterLabels.join('/')}`] : []),
+    ...(activeDyFilterLabels.length > 0 ? [`抖音筛选:${activeDyFilterLabels.join('/')}`] : []),
   ]
 
   return (
@@ -219,17 +311,21 @@ export function CrawlerConfigPanel() {
               { value: 'native', label: '原生引擎' },
               { value: 'ego_lite', label: 'ego-lite 混合' },
             ].map((eng) => {
-              const active = (config.engine || 'native') === eng.value
+              const effectiveEngine = hasOnlyEgoLite ? 'ego_lite' : (config.engine || 'native')
+              const active = effectiveEngine === eng.value
+              const engDisabled = hasOnlyEgoLite && eng.value === 'native'
               return (
                 <button
                   key={eng.value}
                   type="button"
+                  disabled={engDisabled}
+                  title={engDisabled ? '闲鱼仅支持 ego-lite 引擎' : undefined}
                   onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                     active
                       ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
                       : 'text-cyber-text-secondary hover:text-cyber-text-primary'
-                  }`}
+                  } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
                   {eng.label}
                 </button>
@@ -302,8 +398,8 @@ export function CrawlerConfigPanel() {
           <Play className="w-4 h-4 mr-1.5" />
           {isStarting
             ? t('button.initiating')
-            : selectedPlatforms.length > 1
-              ? `提交任务 (${selectedPlatforms.length}平台)`
+            : isPlatformRunning
+              ? '加入队列'
               : '提交任务'}
         </Button>
 
@@ -444,7 +540,7 @@ export function CrawlerConfigPanel() {
             </label>
           </div>
 
-          {selectedPlatforms.includes('xhs') && config.crawler_type === 'search' && (
+          {selectedPlatform === 'xhs' && config.crawler_type === 'search' && (
             <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-5 gap-3">
               {XHS_FILTER_DEFS.map((def) => (
                 <div key={def.key} className="space-y-1">
@@ -469,6 +565,124 @@ export function CrawlerConfigPanel() {
                   </Select>
                 </div>
               ))}
+            </div>
+          )}
+
+          {selectedPlatform === 'dy' && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-5 gap-3">
+              {DY_FILTER_DEFS.map((def) => (
+                <div key={def.key} className="space-y-1">
+                  <Label className="text-[11px] text-cyber-text-secondary">
+                    抖音 · {def.label}
+                  </Label>
+                  <Select
+                    value={config[def.key] || def.defaultValue}
+                    onValueChange={(value) => updateConfig({ [def.key]: value })}
+                    disabled={isDisabled}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {def.options.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {selectedPlatform === 'xy' && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 space-y-2.5">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-cyber-text-secondary">
+                    闲鱼 · 排序依据
+                  </Label>
+                  <Select
+                    value={config.xy_sort_type || 'default'}
+                    onValueChange={(value) => updateConfig({ xy_sort_type: value })}
+                    disabled={isDisabled}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {XY_SORT_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 md:col-span-2">
+                  <Label className="text-[11px] text-cyber-text-secondary">
+                    闲鱼 · 价格区间（元）
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="最低价"
+                      value={config.xy_price_min || ''}
+                      onChange={(e) => updateConfig({ xy_price_min: e.target.value })}
+                      disabled={isDisabled}
+                      className="h-8 text-xs"
+                    />
+                    <span className="text-xs text-cyber-text-secondary">-</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="最高价"
+                      value={config.xy_price_max || ''}
+                      onChange={(e) => updateConfig({ xy_price_max: e.target.value })}
+                      disabled={isDisabled}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">
+                  闲鱼 · 快捷标签（可多选）
+                </Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {XY_QUICK_TAGS.map((tag) => {
+                    const currentTags = (config.xy_quick_tags || '')
+                      .split(',')
+                      .map((t) => t.trim())
+                      .filter(Boolean)
+                    const active = currentTags.includes(tag)
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => {
+                          const next = active
+                            ? currentTags.filter((t) => t !== tag)
+                            : [...currentTags, tag]
+                          updateConfig({ xy_quick_tags: next.join(',') })
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
+                          active
+                            ? 'bg-cyber-neon-cyan/15 border-cyber-neon-cyan/50 text-cyber-neon-cyan'
+                            : 'bg-cyber-bg-secondary border-cyber-border-subtle text-cyber-text-secondary hover:text-cyber-text-primary'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
           )}
 

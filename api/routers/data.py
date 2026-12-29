@@ -259,9 +259,10 @@ async def get_data_stats():
 
                 # Statistics by platform (inferred from path)
                 rel_path = str(file_path.relative_to(DATA_DIR))
-                for platform in ["xhs", "dy", "ks", "bili", "wb", "tieba", "zhihu"]:
+                for platform in ["xhs", "dy", "ks", "bili", "wb", "tieba", "zhihu", "xianyu", "xy"]:
                     if platform in rel_path.lower():
-                        stats["by_platform"][platform] = stats["by_platform"].get(platform, 0) + 1
+                        norm_platform = "xy" if platform == "xianyu" else platform
+                        stats["by_platform"][norm_platform] = stats["by_platform"].get(norm_platform, 0) + 1
                         break
             except Exception:
                 continue

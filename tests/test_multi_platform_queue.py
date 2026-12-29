@@ -160,7 +160,7 @@ def test_ego_lite_command_and_unsupported_platform_guard(tmp_path: Path, monkeyp
         monkeypatch.setattr(manager, "_read_output", noop_reader)
 
         req = CrawlerStartRequest(
-            platforms=[PlatformEnum.XHS, PlatformEnum.DOUYIN],
+            platforms=[PlatformEnum.XHS, PlatformEnum.DOUYIN, PlatformEnum.KUAISHOU],
             engine=EngineEnum.EGO_LITE,
             keywords="Agent",
         )
@@ -168,9 +168,11 @@ def test_ego_lite_command_and_unsupported_platform_guard(tmp_path: Path, monkeyp
         by_plat = {t["platform"]: t for t in tasks}
 
         assert by_plat["xhs"]["status"] == "running"
+        assert by_plat["dy"]["status"] == "running"
         assert "run_xhs_ego_agent.py" in spawned[0]
-        assert by_plat["dy"]["status"] == "failed"
-        assert "排期" in (by_plat["dy"]["error_message"] or "")
+        assert "run_dy_ego_agent.py" in spawned[1]
+        assert by_plat["ks"]["status"] == "failed"
+        assert "排期" in (by_plat["ks"]["error_message"] or "")
 
         await manager.stop()
 
@@ -230,3 +232,17 @@ def test_xhs_search_filters_mapping_and_command_args(tmp_path: Path):
     native_cmd = manager._build_command(native_req, "xhs")
     assert "--xhs_publish_time" in native_cmd and "week" in native_cmd
     assert "--sort_type" in native_cmd and "time_descending" in native_cmd
+
+
+def test_api_rejects_multi_platform_submission():
+    from fastapi import HTTPException
+    from api.routers.crawler import start_crawler
+
+    req = CrawlerStartRequest(
+        platforms=[PlatformEnum.XHS, PlatformEnum.DOUYIN],
+        keywords="AI工作流",
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(start_crawler(req))
+    assert exc_info.value.status_code == 400
+

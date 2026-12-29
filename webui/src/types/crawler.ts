@@ -19,6 +19,15 @@ export interface CrawlerConfig {
   xhs_publish_time?: string
   xhs_search_scope?: string
   xhs_location?: string
+  dy_sort_type?: string
+  dy_publish_time?: string
+  dy_duration?: string
+  dy_search_scope?: string
+  dy_content_type?: string
+  xy_sort_type?: string
+  xy_price_min?: string
+  xy_price_max?: string
+  xy_quick_tags?: string
 }
 
 export interface CrawlerStatus {
