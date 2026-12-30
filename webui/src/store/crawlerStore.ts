@@ -109,6 +109,10 @@ const defaultConfig: CrawlerConfig = {
   appstore_rating: '1_3',
   appstore_sort: 'mostrecent',
   appstore_min_len: 10,
+  cws_lang: 'en',
+  cws_rating: '1_3',
+  cws_sort: 'recent',
+  cws_min_len: 10,
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -164,7 +168,11 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
         platforms: [platform],
         platform,
         engine:
-          platform === 'xy' || platform === 'boss' || platform === 'x' || platform === 'reddit'
+          platform === 'xy' ||
+          platform === 'boss' ||
+          platform === 'x' ||
+          platform === 'reddit' ||
+          platform === 'cws'
             ? 'ego_lite'
             : state.config.engine,
       },

@@ -278,6 +278,7 @@ async def get_data_stats():
                     "x": "x",
                     "reddit": "reddit",
                     "appstore": "appstore",
+                    "cws": "cws",
                 }
                 norm_platform = platform_map.get(top_dir)
                 if norm_platform:

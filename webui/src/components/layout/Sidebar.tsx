@@ -20,6 +20,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   x: 'X',
   reddit: 'Reddit',
   appstore: 'App Store',
+  cws: 'Chrome 商店',
 }
 
 const MORE_PLATFORMS = new Set(['ks', 'bili', 'wb', 'tieba', 'zhihu'])

@@ -34,12 +34,14 @@ SUPPORTED_EGO_LITE_PLATFORMS = {
     PlatformEnum.BOSS.value,
     PlatformEnum.X.value,
     PlatformEnum.REDDIT.value,
+    PlatformEnum.CWS.value,
 }
 ONLY_EGO_LITE_PLATFORMS = {
     PlatformEnum.XIANYU.value,
     PlatformEnum.BOSS.value,
     PlatformEnum.X.value,
     PlatformEnum.REDDIT.value,
+    PlatformEnum.CWS.value,
 }
 DIRECT_API_PLATFORMS = {
     PlatformEnum.APPSTORE.value,
@@ -463,8 +465,36 @@ class CrawlerManager:
                 PlatformEnum.BOSS.value: "run_boss_ego_agent.py",
                 PlatformEnum.X.value: "run_x_ego_agent.py",
                 PlatformEnum.REDDIT.value: "run_reddit_ego_agent.py",
+                PlatformEnum.CWS.value: "run_cws_ego_agent.py",
             }
             script_name = script_map[platform]
+            if platform == PlatformEnum.CWS.value:
+                mode = "detail" if config.crawler_type.value == "detail" else "search"
+                cmd = [
+                    "uv",
+                    "run",
+                    "python",
+                    script_name,
+                    "--mode",
+                    mode,
+                    "--save-option",
+                    config.save_option.value,
+                    "--lang",
+                    config.cws_lang or "en",
+                    "--rating",
+                    config.cws_rating or "1_3",
+                    "--sort-by",
+                    config.cws_sort or "recent",
+                    "--min-len",
+                    str(max(0, int(config.cws_min_len or 0))),
+                ]
+                if mode == "detail":
+                    cmd.extend(["--specified-ids", config.specified_ids or ""])
+                else:
+                    cmd.extend(["--keywords", config.keywords or ""])
+                if config.max_notes_count is not None:
+                    cmd.extend(["--max-notes", str(config.max_notes_count)])
+                return cmd
             cmd = [
                 "uv",
                 "run",

@@ -165,6 +165,7 @@ async def get_platforms():
             {"value": "x", "label": "X (Twitter)", "icon": "twitter"},
             {"value": "reddit", "label": "Reddit", "icon": "globe"},
             {"value": "appstore", "label": "App Store", "icon": "smartphone"},
+            {"value": "cws", "label": "Chrome 商店", "icon": "puzzle"},
         ]
     }
 

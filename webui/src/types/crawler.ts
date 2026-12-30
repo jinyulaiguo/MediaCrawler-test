@@ -48,6 +48,10 @@ export interface CrawlerConfig {
   appstore_rating?: string
   appstore_sort?: string
   appstore_min_len?: number
+  cws_lang?: string
+  cws_rating?: string
+  cws_sort?: string
+  cws_min_len?: number
 }
 
 export interface CrawlerStatus {

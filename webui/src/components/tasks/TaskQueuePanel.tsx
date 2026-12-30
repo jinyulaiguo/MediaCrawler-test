@@ -21,6 +21,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   x: 'X',
   reddit: 'Reddit',
   appstore: 'App Store',
+  cws: 'Chrome 商店',
 }
 
 const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {

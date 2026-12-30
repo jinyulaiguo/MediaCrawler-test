@@ -53,6 +53,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   x: 'X (Twitter)',
   reddit: 'Reddit',
   appstore: 'App Store',
+  cws: 'Chrome 商店',
 }
 
 export function DataExplorer() {

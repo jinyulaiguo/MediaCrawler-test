@@ -322,10 +322,11 @@ export function CrawlerConfigPanel() {
     selectedPlatform === 'xy' ||
     selectedPlatform === 'boss' ||
     selectedPlatform === 'x' ||
-    selectedPlatform === 'reddit'
+    selectedPlatform === 'reddit' ||
+    selectedPlatform === 'cws'
   const hasUnsupportedEgoLite =
     config.engine === 'ego_lite' &&
-    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore'].includes(selectedPlatform)
+    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore', 'cws'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -508,7 +509,9 @@ export function CrawlerConfigPanel() {
             placeholder={
               selectedPlatform === 'appstore'
                 ? '输入 App ID 或 App Store 链接（多个用逗号分隔，如 1232780281）'
-                : t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))
+                : selectedPlatform === 'cws'
+                  ? '输入 Chrome 扩展 ID 或商店链接（多个用逗号分隔，如 knheggckgoiihginacbkhaalnibhilkk）'
+                  : t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))
             }
             className="h-10 text-sm font-mono flex-1 bg-cyber-bg-primary border-cyber-border-DEFAULT"
           />
@@ -1058,6 +1061,82 @@ export function CrawlerConfigPanel() {
                 <Select
                   value={String(config.appstore_min_len ?? 10)}
                   onValueChange={(value) => updateConfig({ appstore_min_len: Number(value) })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">过滤短评 (&gt;= 10 字符)</SelectItem>
+                    <SelectItem value="25">仅保留详尽反馈 (&gt;= 25 字符)</SelectItem>
+                    <SelectItem value="0">不过滤长度</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform === 'cws' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Chrome 商店 · 语言</Label>
+                <Select
+                  value={config.cws_lang || 'en'}
+                  onValueChange={(value) => updateConfig({ cws_lang: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="en">英文 (English)</SelectItem>
+                    <SelectItem value="zh-CN">简体中文 (zh-CN)</SelectItem>
+                    <SelectItem value="ja">日文 (ja)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Chrome 商店 · 星级筛选</Label>
+                <Select
+                  value={config.cws_rating || '1_3'}
+                  onValueChange={(value) => updateConfig({ cws_rating: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1_3">1–3 星差评 (推荐)</SelectItem>
+                    <SelectItem value="1_2">1–2 星极差评</SelectItem>
+                    <SelectItem value="1">仅 1 星差评</SelectItem>
+                    <SelectItem value="all">全部星级 (1–5 星)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Chrome 商店 · 排序方式</Label>
+                <Select
+                  value={config.cws_sort || 'recent'}
+                  onValueChange={(value) => updateConfig({ cws_sort: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="recent">最新评论 (Recent)</SelectItem>
+                    <SelectItem value="mosthelpful">最有帮助 (Most Helpful)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Chrome 商店 · 短评过滤</Label>
+                <Select
+                  value={String(config.cws_min_len ?? 10)}
+                  onValueChange={(value) => updateConfig({ cws_min_len: Number(value) })}
                   disabled={isDisabled}
                 >
                   <SelectTrigger className="h-8 text-xs">
