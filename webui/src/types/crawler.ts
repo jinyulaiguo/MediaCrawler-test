@@ -52,6 +52,9 @@ export interface CrawlerConfig {
   cws_rating?: string
   cws_sort?: string
   cws_min_len?: number
+  g2_rating?: string
+  g2_sort?: string
+  g2_min_len?: number
 }
 
 export interface CrawlerStatus {

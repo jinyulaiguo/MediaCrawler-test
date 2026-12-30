@@ -166,6 +166,7 @@ async def get_platforms():
             {"value": "reddit", "label": "Reddit", "icon": "globe"},
             {"value": "appstore", "label": "App Store", "icon": "smartphone"},
             {"value": "cws", "label": "Chrome 商店", "icon": "puzzle"},
+            {"value": "g2", "label": "G2", "icon": "award"},
         ]
     }
 

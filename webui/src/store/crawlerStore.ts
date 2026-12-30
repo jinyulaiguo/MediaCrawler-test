@@ -113,6 +113,9 @@ const defaultConfig: CrawlerConfig = {
   cws_rating: '1_3',
   cws_sort: 'recent',
   cws_min_len: 10,
+  g2_rating: '1_3',
+  g2_sort: 'most_recent',
+  g2_min_len: 10,
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -172,7 +175,8 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
           platform === 'boss' ||
           platform === 'x' ||
           platform === 'reddit' ||
-          platform === 'cws'
+          platform === 'cws' ||
+          platform === 'g2'
             ? 'ego_lite'
             : state.config.engine,
       },

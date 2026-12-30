@@ -35,6 +35,7 @@ SUPPORTED_EGO_LITE_PLATFORMS = {
     PlatformEnum.X.value,
     PlatformEnum.REDDIT.value,
     PlatformEnum.CWS.value,
+    PlatformEnum.G2.value,
 }
 ONLY_EGO_LITE_PLATFORMS = {
     PlatformEnum.XIANYU.value,
@@ -42,6 +43,7 @@ ONLY_EGO_LITE_PLATFORMS = {
     PlatformEnum.X.value,
     PlatformEnum.REDDIT.value,
     PlatformEnum.CWS.value,
+    PlatformEnum.G2.value,
 }
 DIRECT_API_PLATFORMS = {
     PlatformEnum.APPSTORE.value,
@@ -466,8 +468,34 @@ class CrawlerManager:
                 PlatformEnum.X.value: "run_x_ego_agent.py",
                 PlatformEnum.REDDIT.value: "run_reddit_ego_agent.py",
                 PlatformEnum.CWS.value: "run_cws_ego_agent.py",
+                PlatformEnum.G2.value: "run_g2_ego_agent.py",
             }
             script_name = script_map[platform]
+            if platform == PlatformEnum.G2.value:
+                mode = "detail" if config.crawler_type.value == "detail" else "search"
+                cmd = [
+                    "uv",
+                    "run",
+                    "python",
+                    script_name,
+                    "--mode",
+                    mode,
+                    "--save-option",
+                    config.save_option.value,
+                    "--rating",
+                    config.g2_rating or "1_3",
+                    "--sort-by",
+                    config.g2_sort or "most_recent",
+                    "--min-len",
+                    str(max(0, int(config.g2_min_len or 0))),
+                ]
+                if mode == "detail":
+                    cmd.extend(["--specified-ids", config.specified_ids or ""])
+                else:
+                    cmd.extend(["--keywords", config.keywords or ""])
+                if config.max_notes_count is not None:
+                    cmd.extend(["--max-notes", str(config.max_notes_count)])
+                return cmd
             if platform == PlatformEnum.CWS.value:
                 mode = "detail" if config.crawler_type.value == "detail" else "search"
                 cmd = [

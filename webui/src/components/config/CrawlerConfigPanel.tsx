@@ -323,10 +323,11 @@ export function CrawlerConfigPanel() {
     selectedPlatform === 'boss' ||
     selectedPlatform === 'x' ||
     selectedPlatform === 'reddit' ||
-    selectedPlatform === 'cws'
+    selectedPlatform === 'cws' ||
+    selectedPlatform === 'g2'
   const hasUnsupportedEgoLite =
     config.engine === 'ego_lite' &&
-    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore', 'cws'].includes(selectedPlatform)
+    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore', 'cws', 'g2'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -511,7 +512,9 @@ export function CrawlerConfigPanel() {
                 ? '输入 App ID 或 App Store 链接（多个用逗号分隔，如 1232780281）'
                 : selectedPlatform === 'cws'
                   ? '输入 Chrome 扩展 ID 或商店链接（多个用逗号分隔，如 knheggckgoiihginacbkhaalnibhilkk）'
-                  : t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))
+                  : selectedPlatform === 'g2'
+                    ? '输入 G2 产品链接或 slug（多个用逗号分隔，如 https://www.g2.com/products/notion/reviews）'
+                    : t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))
             }
             className="h-10 text-sm font-mono flex-1 bg-cyber-bg-primary border-cyber-border-DEFAULT"
           />
@@ -1076,6 +1079,65 @@ export function CrawlerConfigPanel() {
             </div>
           )}
 
+          {selectedPlatform === 'g2' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 星级筛选</Label>
+                <Select
+                  value={config.g2_rating || '1_3'}
+                  onValueChange={(value) => updateConfig({ g2_rating: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1_3">1–3 星差评 (推荐)</SelectItem>
+                    <SelectItem value="1_2">1–2 星极差评</SelectItem>
+                    <SelectItem value="1">仅 1 星差评</SelectItem>
+                    <SelectItem value="all">全部星级 (1–5 星)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 排序方式</Label>
+                <Select
+                  value={config.g2_sort || 'most_recent'}
+                  onValueChange={(value) => updateConfig({ g2_sort: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="most_recent">最新评测 (Most Recent)</SelectItem>
+                    <SelectItem value="most_helpful">最有帮助 (Most Helpful)</SelectItem>
+                    <SelectItem value="g2_default">默认排序 (G2 Default)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 短评过滤</Label>
+                <Select
+                  value={String(config.g2_min_len ?? 10)}
+                  onValueChange={(value) => updateConfig({ g2_min_len: Number(value) })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">过滤短评 (&gt;= 10 字符)</SelectItem>
+                    <SelectItem value="25">仅保留详尽反馈 (&gt;= 25 字符)</SelectItem>
+                    <SelectItem value="0">不过滤长度</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
           {selectedPlatform === 'cws' && (
             <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="space-y-1">
@@ -1137,6 +1199,65 @@ export function CrawlerConfigPanel() {
                 <Select
                   value={String(config.cws_min_len ?? 10)}
                   onValueChange={(value) => updateConfig({ cws_min_len: Number(value) })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">过滤短评 (&gt;= 10 字符)</SelectItem>
+                    <SelectItem value="25">仅保留详尽反馈 (&gt;= 25 字符)</SelectItem>
+                    <SelectItem value="0">不过滤长度</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform === 'g2' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 星级筛选</Label>
+                <Select
+                  value={config.g2_rating || '1_3'}
+                  onValueChange={(value) => updateConfig({ g2_rating: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1_3">1–3 星差评 (推荐)</SelectItem>
+                    <SelectItem value="1_2">1–2 星极差评</SelectItem>
+                    <SelectItem value="1">仅 1 星差评</SelectItem>
+                    <SelectItem value="all">全部星级 (1–5 星)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 排序方式</Label>
+                <Select
+                  value={config.g2_sort || 'most_recent'}
+                  onValueChange={(value) => updateConfig({ g2_sort: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="most_recent">最新评测 (Most Recent)</SelectItem>
+                    <SelectItem value="most_helpful">最有帮助 (Most Helpful)</SelectItem>
+                    <SelectItem value="g2_default">默认排序 (G2 Default)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">G2 · 短评过滤</Label>
+                <Select
+                  value={String(config.g2_min_len ?? 10)}
+                  onValueChange={(value) => updateConfig({ g2_min_len: Number(value) })}
                   disabled={isDisabled}
                 >
                   <SelectTrigger className="h-8 text-xs">
