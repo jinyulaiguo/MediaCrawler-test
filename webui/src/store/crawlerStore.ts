@@ -59,10 +59,12 @@ function saveClearedLogIdToStorage(id: number | null): void {
   }
 }
 
+const ONLY_NATIVE_PLATFORMS = new Set(['ks', 'bili', 'wb', 'tieba', 'zhihu'])
+
 const defaultConfig: CrawlerConfig = {
   platform: 'xhs',
   platforms: ['xhs'],
-  engine: 'native',
+  engine: 'ego_lite',
   login_type: 'qrcode',
   crawler_type: 'search',
   keywords: '',
@@ -170,15 +172,7 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
         ...state.config,
         platforms: [platform],
         platform,
-        engine:
-          platform === 'xy' ||
-          platform === 'boss' ||
-          platform === 'x' ||
-          platform === 'reddit' ||
-          platform === 'cws' ||
-          platform === 'g2'
-            ? 'ego_lite'
-            : state.config.engine,
+        engine: ONLY_NATIVE_PLATFORMS.has(platform) ? 'native' : 'ego_lite',
       },
     })),
 

@@ -318,16 +318,17 @@ export function CrawlerConfigPanel() {
   const hasActiveTasks = runningCount > 0 || queuedCount > 0
   const isDisabled = false
   const isBusy = isStarting || isStopping
-  const hasOnlyEgoLite =
-    selectedPlatform === 'xy' ||
-    selectedPlatform === 'boss' ||
-    selectedPlatform === 'x' ||
-    selectedPlatform === 'reddit' ||
-    selectedPlatform === 'cws' ||
-    selectedPlatform === 'g2'
-  const hasUnsupportedEgoLite =
-    config.engine === 'ego_lite' &&
-    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore', 'cws', 'g2'].includes(selectedPlatform)
+  const isApiOnly = selectedPlatform === 'appstore'
+  const isDualEngine = selectedPlatform === 'xhs' || selectedPlatform === 'dy'
+  const hasOnlyNative = ['ks', 'bili', 'wb', 'tieba', 'zhihu'].includes(selectedPlatform)
+  const hasOnlyEgoLite = !isApiOnly && !isDualEngine && !hasOnlyNative
+  const effectiveEngine = isApiOnly
+    ? 'api'
+    : hasOnlyNative
+      ? 'native'
+      : hasOnlyEgoLite
+        ? 'ego_lite'
+        : config.engine || 'ego_lite'
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -403,7 +404,11 @@ export function CrawlerConfigPanel() {
       : []
 
   const summaryParts = [
-    config.engine === 'ego_lite' ? 'ego-lite 混合' : '原生引擎',
+    effectiveEngine === 'api'
+      ? 'API 直连'
+      : effectiveEngine === 'ego_lite'
+        ? 'ego-lite 混合'
+        : '原生引擎',
     `${SAVE_LABELS[config.save_option] || config.save_option.toUpperCase()} 保存`,
     LOGIN_LABELS[config.login_type] || config.login_type,
     commentSummary,
@@ -438,32 +443,41 @@ export function CrawlerConfigPanel() {
             })}
           </div>
 
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
-            {[
-              { value: 'native', label: '原生引擎' },
-              { value: 'ego_lite', label: 'ego-lite 混合' },
-            ].map((eng) => {
-              const effectiveEngine = hasOnlyEgoLite ? 'ego_lite' : (config.engine || 'native')
-              const active = effectiveEngine === eng.value
-              const engDisabled = hasOnlyEgoLite && eng.value === 'native'
-              return (
-                <button
-                  key={eng.value}
-                  type="button"
-                  disabled={engDisabled}
-                  title={engDisabled ? '当前平台仅支持 ego-lite 引擎' : undefined}
-                  onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
-                      : 'text-cyber-text-secondary hover:text-cyber-text-primary'
-                  } disabled:opacity-40 disabled:cursor-not-allowed`}
-                >
-                  {eng.label}
-                </button>
-              )
-            })}
-          </div>
+          {isDualEngine ? (
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
+              {[
+                { value: 'native', label: '原生引擎' },
+                { value: 'ego_lite', label: 'ego-lite 混合' },
+              ].map((eng) => {
+                const active = effectiveEngine === eng.value
+                return (
+                  <button
+                    key={eng.value}
+                    type="button"
+                    onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
+                        : 'text-cyber-text-secondary hover:text-cyber-text-primary'
+                    }`}
+                  >
+                    {eng.label}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <span
+              className="inline-flex items-center px-2.5 py-1 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle text-xs font-medium text-cyber-neon-cyan select-none"
+              title="当前平台已锁定默认采集引擎"
+            >
+              {effectiveEngine === 'api'
+                ? 'API 直连'
+                : effectiveEngine === 'ego_lite'
+                  ? 'ego-lite 混合'
+                  : '原生引擎'}
+            </span>
+          )}
         </div>
 
         {config.crawler_type === 'search' && keywords.length > 0 && (
@@ -563,11 +577,6 @@ export function CrawlerConfigPanel() {
           <span className="font-mono text-[11px] text-cyber-text-primary">
             {summaryParts.join(' · ')}
           </span>
-          {hasUnsupportedEgoLite && (
-            <span className="text-[11px] text-amber-400">
-              （提示：非小红书平台 ego-lite 适配器正在排期开发中）
-            </span>
-          )}
         </div>
 
         <button
