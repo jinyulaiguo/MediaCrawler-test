@@ -82,6 +82,11 @@ export interface BossInsightsResponse {
     job_count: number
     median_monthly_k: number
   }[]
+  role_salary_stats?: {
+    role: string
+    job_count: number
+    median_monthly_k: number | null
+  }[]
   skill_quadrant: {
     skill: string
     job_count: number
@@ -90,6 +95,47 @@ export interface BossInsightsResponse {
     premium_pct: number | null
     quadrant: string
   }[]
+  skill_cooccurrence?: {
+    pair: string
+    skills: string[]
+    count: number
+  }[]
+  llm_insights?: {
+    extracted_count: number
+    pending_count: number
+    top_scenarios: { name: string; count: number; job_ids?: string[] }[]
+    top_pain_points: { name: string; count: number; job_ids?: string[] }[]
+    role_nature_dist: { name: string; count: number }[]
+  }
+  job_details_map?: Record<
+    string,
+    {
+      job_id: string
+      job_name: string
+      norm_job_title: string
+      brand_name: string
+      city_name: string
+      experience: string
+      salary_desc: string
+      equiv_monthly_k: number | null
+      boss_active: string
+      job_url: string
+      norm_skills: string[]
+      business_scenario: string
+      pain_points: string[]
+      summary: string
+      post_description: string
+    }
+  >
+  cached_report?: {
+    report_key: string
+    model: string
+    report_md: string
+    skill_tiers: { skill?: string; sample_count?: number; breakdown_md?: string }
+    updated_at: string
+    is_stale?: boolean
+  } | null
+  filter_hash?: string
 }
 
 export const dataApi = {
@@ -104,6 +150,12 @@ export const dataApi = {
     active_only?: boolean
     min_samples?: number
   }) => api.get<BossInsightsResponse>('/data/boss/insights', { params }),
+  generateBossReduceReport: (body: {
+    exclude_headhunter: boolean
+    active_only: boolean
+    min_samples: number
+    force?: boolean
+  }) => api.post('/data/boss/insights/reduce', body),
 }
 
 export const configApi = {

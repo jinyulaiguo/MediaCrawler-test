@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 import csv
+import hashlib
+from itertools import combinations
 import json
 from pathlib import Path
 import re
@@ -11,6 +14,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+
+from analytics.boss_llm_store import (
+    DEFAULT_BOSS_LLM_DB,
+    get_cached_insight_report,
+    get_cached_llm_tags,
+    get_norm_dictionary,
+)
+from analytics.boss_normalizer import normalize_job_tags
 
 _EXPERIENCE_ORDER: Dict[str, int] = {
     "在校/应届": 1,
@@ -212,6 +223,20 @@ def load_boss_records(data_dir: Path) -> List[Dict[str, Any]]:
     return records
 
 
+def compute_data_fingerprint(
+    raw_total: int,
+    analyzed_count: int,
+    valid_salary_count: int,
+    extracted_count: int,
+    median_monthly_k: Optional[float],
+) -> str:
+    raw = (
+        f"raw={raw_total}|an={analyzed_count}|val={valid_salary_count}|"
+        f"ext={extracted_count}|med={median_monthly_k}"
+    )
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
 def compute_boss_insights(
     records: List[Dict[str, Any]],
     *,
@@ -219,6 +244,7 @@ def compute_boss_insights(
     active_only: bool = True,
     min_samples: int = 3,
     include_clean_records: bool = False,
+    llm_db_path: Optional[Path] = DEFAULT_BOSS_LLM_DB,
 ) -> Dict[str, Any]:
     """Clean BOSS records and return structured market, salary, and skill premium insights."""
     if not records:
@@ -240,7 +266,19 @@ def compute_boss_insights(
             },
             "city_exp_matrix": [],
             "scale_stats": [],
+            "role_salary_stats": [],
             "skill_quadrant": [],
+            "skill_cooccurrence": [],
+            "llm_insights": {
+                "extracted_count": 0,
+                "pending_count": 0,
+                "top_scenarios": [],
+                "top_pain_points": [],
+                "role_nature_dist": [],
+            },
+            "job_details_map": {},
+            "cached_report": None,
+            "filter_hash": "",
             "clean_records": [] if include_clean_records else None,
         }
 
@@ -417,6 +455,126 @@ def compute_boss_insights(
             )
         skill_quadrant.sort(key=lambda x: (x["job_count"], x["premium_pct"] or -999), reverse=True)
 
+    # 4. Normalization + Skill Co-occurrence + LLM Insights + Traceability
+    cached_tags = get_cached_llm_tags(llm_db_path) if llm_db_path else {}
+    norm_dict = get_norm_dictionary(llm_db_path) if llm_db_path else {}
+
+    scenario_counter: Counter = Counter()
+    scenario_job_ids: Dict[str, List[str]] = defaultdict(list)
+    pain_counter: Counter = Counter()
+    pain_job_ids: Dict[str, List[str]] = defaultdict(list)
+    role_counter: Counter = Counter()
+    llm_cooccur_counter: Counter = Counter()
+    regex_cooccur_counter: Counter = Counter()
+    role_salaries: Dict[str, List[float]] = defaultdict(list)
+    role_counts: Counter = Counter()
+    job_details_map: Dict[str, Dict[str, Any]] = {}
+    extracted_count = 0
+    has_any_llm_skills = False
+
+    compiled_skill_regexes = [(name, re.compile(pat, re.IGNORECASE)) for name, pat in _DEFAULT_SKILL_KEYWORDS]
+
+    for row in analyzed_df.to_dict("records"):
+        jid = str(row.get("job_id") or "")
+        tag = cached_tags.get(jid)
+        normed = normalize_job_tags(row, tag, norm_dict)
+        is_monthly = row.get("salary_type") == "monthly" and pd.notna(row.get("equiv_monthly_k"))
+        equiv_k = round(float(row["equiv_monthly_k"]), 1) if is_monthly else None
+
+        norm_title = normed["norm_job_title"] or row.get("job_name", "")
+        if norm_title:
+            role_counts[norm_title] += 1
+            if equiv_k is not None:
+                role_salaries[norm_title].append(equiv_k)
+
+        full_text = f"{row.get('skills', '')} {row.get('job_name', '')} {row.get('post_description', '')}"
+        regex_skills = sorted({name for name, rx in compiled_skill_regexes if rx.search(full_text)})
+        llm_skills = sorted(set(normed["norm_skills"]))
+        if llm_skills:
+            has_any_llm_skills = True
+            for a, b in combinations(llm_skills, 2):
+                llm_cooccur_counter[(a, b)] += 1
+        for a, b in combinations(regex_skills, 2):
+            regex_cooccur_counter[(a, b)] += 1
+
+        if tag:
+            extracted_count += 1
+            scen = normed["norm_scenario"]
+            if scen:
+                scenario_counter[scen] += 1
+                scenario_job_ids[scen].append(jid)
+            for p in normed["norm_pain_points"]:
+                pain_counter[p] += 1
+                pain_job_ids[p].append(jid)
+            if tag.get("role_nature"):
+                role_counter[tag["role_nature"]] += 1
+
+        job_details_map[jid] = {
+            "job_id": jid,
+            "job_name": row.get("job_name", ""),
+            "norm_job_title": norm_title,
+            "brand_name": row.get("brand_name", ""),
+            "city_name": row.get("city_name", ""),
+            "experience": row.get("experience", ""),
+            "salary_desc": row.get("salary_desc", ""),
+            "equiv_monthly_k": equiv_k,
+            "boss_active": row.get("boss_active", ""),
+            "job_url": row.get("job_url", ""),
+            "norm_skills": llm_skills,
+            "regex_skills": regex_skills,
+            "business_scenario": normed["norm_scenario"],
+            "pain_points": normed["norm_pain_points"],
+            "summary": (tag or {}).get("summary", ""),
+            "post_description": str(row.get("post_description") or "")[:1200],
+        }
+
+    role_salary_stats = [
+        {
+            "role": rname,
+            "job_count": cnt,
+            "median_monthly_k": round(float(np.median(role_salaries[rname])), 1)
+            if role_salaries[rname]
+            else None,
+        }
+        for rname, cnt in role_counts.most_common(12)
+        if cnt >= max(1, min_samples)
+    ]
+
+    active_cooccur = llm_cooccur_counter if has_any_llm_skills else regex_cooccur_counter
+    skill_cooccurrence = [
+        {"pair": f"{a} + {b}", "skills": [a, b], "count": cnt}
+        for (a, b), cnt in active_cooccur.most_common(10)
+    ]
+
+    llm_insights = {
+        "extracted_count": extracted_count,
+        "pending_count": max(0, analyzed_count - extracted_count),
+        "top_scenarios": [
+            {"name": k, "count": v, "job_ids": scenario_job_ids[k]}
+            for k, v in scenario_counter.most_common(10)
+        ],
+        "top_pain_points": [
+            {"name": k, "count": v, "job_ids": pain_job_ids[k]}
+            for k, v in pain_counter.most_common(12)
+        ],
+        "role_nature_dist": [{"name": k, "count": v} for k, v in role_counter.most_common()],
+    }
+
+    filter_key_raw = f"eh={exclude_headhunter}|ao={active_only}"
+    filter_hash = hashlib.sha1(filter_key_raw.encode("utf-8")).hexdigest()[:12]
+    data_fp = compute_data_fingerprint(
+        raw_total,
+        analyzed_count,
+        valid_salary_count,
+        extracted_count,
+        round(overall_median, 1) if overall_median is not None else None,
+    )
+    cached_report = (
+        get_cached_insight_report(f"boss_{filter_hash}", llm_db_path) if llm_db_path else None
+    )
+    if cached_report is not None:
+        cached_report["is_stale"] = cached_report.get("data_fingerprint") != data_fp
+
     clean_records: Optional[List[Dict[str, Any]]] = None
     if include_clean_records:
         export_cols = [
@@ -444,6 +602,13 @@ def compute_boss_insights(
         },
         "city_exp_matrix": city_exp_matrix,
         "scale_stats": scale_stats,
+        "role_salary_stats": role_salary_stats,
         "skill_quadrant": skill_quadrant,
+        "skill_cooccurrence": skill_cooccurrence,
+        "llm_insights": llm_insights,
+        "job_details_map": job_details_map,
+        "cached_report": cached_report,
+        "filter_hash": filter_hash,
+        "data_fingerprint": data_fp,
         "clean_records": clean_records,
     }

@@ -16,6 +16,7 @@
 # 详细许可条款请参阅项目根目录下的LICENSE文件。
 # 使用本代码即表示您同意遵守上述原则和LICENSE中的所有条款。
 
+import asyncio
 import os
 import json
 from pathlib import Path
@@ -23,8 +24,10 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from analytics.boss_analyzer import compute_boss_insights, load_boss_records
+from analytics.boss_reducer import generate_boss_reduce_report
 
 router = APIRouter(prefix="/data", tags=["data"])
 
@@ -299,11 +302,38 @@ async def get_boss_insights(
     min_samples: int = Query(default=1, ge=1, le=50),
 ):
     """Return cleaned BOSS Zhipin salary matrix, noise counts, and skill premium insights."""
-    records = load_boss_records(DATA_DIR)
-    return compute_boss_insights(
+    records = await asyncio.to_thread(load_boss_records, DATA_DIR)
+    return await asyncio.to_thread(
+        compute_boss_insights,
         records,
         exclude_headhunter=exclude_headhunter,
         active_only=active_only,
         min_samples=min_samples,
         include_clean_records=False,
+        llm_db_path=DATA_DIR / "boss" / "boss_llm_cache.db",
     )
+
+
+class BossReduceRequest(BaseModel):
+    exclude_headhunter: bool = True
+    active_only: bool = True
+    min_samples: int = 1
+    force: bool = False
+
+
+@router.post("/boss/insights/reduce")
+async def generate_boss_insights_reduce(body: BossReduceRequest):
+    """Trigger Stage 3 Reduce report generation (cache-first unless force=True)."""
+    try:
+        return await generate_boss_reduce_report(
+            data_dir=DATA_DIR,
+            db_path=DATA_DIR / "boss" / "boss_llm_cache.db",
+            exclude_headhunter=body.exclude_headhunter,
+            active_only=body.active_only,
+            min_samples=max(1, body.min_samples),
+            force=body.force,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="生成深度研报时发生内部错误，请查看服务端日志")
