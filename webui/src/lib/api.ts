@@ -155,7 +155,7 @@ export const dataApi = {
     active_only: boolean
     min_samples: number
     force?: boolean
-  }) => api.post('/data/boss/insights/reduce', body),
+  }) => api.post('/data/boss/insights/reduce', body, { timeout: 0 }),
 }
 
 export const configApi = {

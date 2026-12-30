@@ -84,7 +84,7 @@ async def _call_llm_merge(
     last_exc: Optional[Exception] = None
     for attempt in range(2):
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
+            async with httpx.AsyncClient(timeout=None) as client:
                 resp = await client.post(f"{cfg.base_url}/chat/completions", json=payload, headers=headers)
                 resp.raise_for_status()
                 msg = resp.json()["choices"][0]["message"]

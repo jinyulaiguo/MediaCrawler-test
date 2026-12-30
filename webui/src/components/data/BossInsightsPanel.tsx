@@ -54,9 +54,12 @@ export function BossInsightsPanel() {
       refetch()
     },
     onError: (err: unknown) => {
+      const e = err as { code?: string; message?: string; response?: { data?: { detail?: string } } }
       const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        '生成研报失败，请检查 .env 中的 LiteLLM 配置'
+        e?.response?.data?.detail ||
+        (e?.code === 'ECONNABORTED' || (e?.message || '').includes('timeout')
+          ? '生成研报超时，请稍后点击「重新计算」查看结果'
+          : e?.message || '生成研报失败，请检查后端日志或 .env 配置')
       toast.error(msg)
     },
   })

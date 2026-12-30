@@ -115,7 +115,15 @@ def build_boss_search_url(keyword: str, cfg: BossEgoAgentConfig) -> str:
     return f"https://www.zhipin.com/web/geek/jobs?{urllib.parse.urlencode(params)}"
 
 
-def _build_search_round_script(space_name: str, search_url: str, max_items: int) -> str:
+def _build_search_round_script(
+    space_name: str,
+    search_url: str,
+    max_items: int,
+    existing_ids: Optional[set[str]] = None,
+    target_new: Optional[int] = None,
+) -> str:
+    known_json = json.dumps(sorted(existing_ids)) if existing_ids else "[]"
+    needed_new = target_new if target_new is not None else max_items
     return f"""
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let task;
@@ -131,15 +139,20 @@ await page.cdp("Page.addScriptToEvaluateOnNewDocument", {{
 await page.goto({json.dumps(search_url)}, {{ waitUntil: "domcontentloaded" }});
 await sleep(4000);
 
-const res = await page.evaluate((limit) => {{
+const knownSet = {known_json};
+const maxScrolls = Math.min(25, Math.max(2, Math.ceil({max_items} / 10) + 3));
+
+const extractPageState = async (limit) => page.evaluate((ctx) => {{
   const text = document.body ? document.body.innerText : "";
   const url = location.href;
   const loginRequired = url.includes("/web/user/") || !!document.querySelector(".login-dialog, .sign-form");
   const riskMarkers = ["请完成安全验证", "滑动验证", "行为验证", "异常访问", "访问过于频繁"];
   const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+  const known = new Set(ctx.known || []);
 
   const seen = new Set();
   const cards = [];
+  let newCount = 0;
   const anchors = Array.from(document.querySelectorAll('a[href*="/job_detail/"]'));
   for (const a of anchors) {{
     const href = a.getAttribute("href") || "";
@@ -147,13 +160,39 @@ const res = await page.evaluate((limit) => {{
     if (m && m[1] && !seen.has(m[1])) {{
       seen.add(m[1]);
       cards.push({{ job_id: m[1] }});
-      if (cards.length >= limit) break;
+      if (!known.has(m[1])) newCount += 1;
+      if (cards.length >= ctx.limit) break;
     }}
   }}
-  const initialDetails = Array.isArray(window.__mc_boss_details) ? window.__mc_boss_details.splice(0) : [];
-  const listPayloads = Array.isArray(window.__mc_boss_lists) ? window.__mc_boss_lists.splice(0) : [];
-  return {{ loginRequired, hitRisk, cards, initialDetails, listPayloads }};
-}}, {max_items});
+  return {{ loginRequired, hitRisk, cards, newCount, scrollHeight: document.body ? document.body.scrollHeight : 0 }};
+}}, {{ limit: {max_items}, known: knownSet }});
+
+let res = await extractPageState({max_items});
+if (!res.loginRequired && !res.hitRisk) {{
+  let staleRounds = 0;
+  for (let i = 0; i < maxScrolls; i++) {{
+    if (res.newCount >= {needed_new} || res.cards.length >= {max_items}) break;
+    const prevCards = res.cards.length;
+    const prevHeight = res.scrollHeight;
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await sleep(2200);
+    res = await extractPageState({max_items});
+    if (res.loginRequired || res.hitRisk) break;
+    if (res.cards.length <= prevCards && res.scrollHeight <= prevHeight) {{
+      staleRounds += 1;
+      if (staleRounds >= 2) break;
+    }} else {{
+      staleRounds = 0;
+    }}
+  }}
+}}
+
+const hooked = await page.evaluate(() => ({{
+  initialDetails: Array.isArray(window.__mc_boss_details) ? window.__mc_boss_details.splice(0) : [],
+  listPayloads: Array.isArray(window.__mc_boss_lists) ? window.__mc_boss_lists.splice(0) : [],
+}}));
+res.initialDetails = hooked.initialDetails;
+res.listPayloads = hooked.listPayloads;
 
 console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
 """
@@ -287,7 +326,13 @@ async def run_boss_ego_agent(cfg: BossEgoAgentConfig) -> BossEgoAgentReport:
             search_url = build_boss_search_url(keyword, cfg)
             utils.logger.info(f"[boss.ego_agent] 开始检索关键词: {keyword}, 剩余目标条数: {remaining}")
             search_res = await _run_ego_nodejs(
-                _build_search_round_script(cfg.space_name, search_url, card_fetch_limit)
+                _build_search_round_script(
+                    cfg.space_name,
+                    search_url,
+                    card_fetch_limit,
+                    existing_ids=existing_ids if cfg.skip_existing else None,
+                    target_new=remaining,
+                )
             )
             report.keywords_processed += 1
 

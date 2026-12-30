@@ -115,13 +115,13 @@ async def _call_reduce_llm(system_prompt: str, user_prompt: str) -> tuple[str, s
         ],
     }
     headers = {"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0)) as client:
+    async with httpx.AsyncClient(timeout=None) as client:
         resp = await client.post(f"{cfg.base_url}/chat/completions", json=payload, headers=headers)
         resp.raise_for_status()
         msg = resp.json()["choices"][0]["message"]
-        text = (msg.get("content") or msg.get("reasoning_content") or "").strip()
+        text = (msg.get("content") or "").strip()
         if not text:
-            raise RuntimeError("LiteLLM 返回了空内容，请检查模型响应或配额")
+            raise RuntimeError("模型未返回正式正文（可能因思考链过长被截断），请稍后重试或切换模型")
         return text, model
 
 

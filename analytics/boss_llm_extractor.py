@@ -203,7 +203,7 @@ async def extract_boss_jobs_with_llm(
     extracted_items: List[Dict[str, Any]] = []
     failed_count = 0
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
+    async with httpx.AsyncClient(timeout=None) as client:
         tasks = [_extract_single_job(client, sem, cfg, job) for job in batch]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         for r in results:

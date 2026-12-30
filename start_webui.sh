@@ -71,7 +71,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "启动后端 API: http://127.0.0.1:$API_PORT"
-uv run uvicorn api.main:app --host 127.0.0.1 --port "$API_PORT" --reload &
+uv run uvicorn api.main:app --host 127.0.0.1 --port "$API_PORT" --reload --reload-dir api --reload-dir analytics &
 API_PID=$!
 
 echo "等待后端健康检查就绪..."
