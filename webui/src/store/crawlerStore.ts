@@ -102,6 +102,9 @@ const defaultConfig: CrawlerConfig = {
   x_min_retweets: 0,
   x_since: '',
   x_until: '',
+  reddit_sort: 'relevance',
+  reddit_time_range: 'all',
+  reddit_subreddit: '',
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({
@@ -157,7 +160,7 @@ export const useCrawlerStore = create<CrawlerState>((set, get) => ({
         platforms: [platform],
         platform,
         engine:
-          platform === 'xy' || platform === 'boss' || platform === 'x'
+          platform === 'xy' || platform === 'boss' || platform === 'x' || platform === 'reddit'
             ? 'ego_lite'
             : state.config.engine,
       },

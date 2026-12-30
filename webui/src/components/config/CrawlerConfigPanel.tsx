@@ -318,9 +318,14 @@ export function CrawlerConfigPanel() {
   const hasActiveTasks = runningCount > 0 || queuedCount > 0
   const isDisabled = false
   const isBusy = isStarting || isStopping
-  const hasOnlyEgoLite = selectedPlatform === 'xy' || selectedPlatform === 'boss' || selectedPlatform === 'x'
+  const hasOnlyEgoLite =
+    selectedPlatform === 'xy' ||
+    selectedPlatform === 'boss' ||
+    selectedPlatform === 'x' ||
+    selectedPlatform === 'reddit'
   const hasUnsupportedEgoLite =
-    config.engine === 'ego_lite' && !['xhs', 'dy', 'xy', 'boss', 'x'].includes(selectedPlatform)
+    config.engine === 'ego_lite' &&
+    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -919,6 +924,62 @@ export function CrawlerConfigPanel() {
                   type="date"
                   value={config.x_until || ''}
                   onChange={(e) => updateConfig({ x_until: e.target.value })}
+                  disabled={isDisabled}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform === 'reddit' && config.crawler_type === 'search' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Reddit · 排序方式</Label>
+                <Select
+                  value={config.reddit_sort || 'relevance'}
+                  onValueChange={(value) => updateConfig({ reddit_sort: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="relevance">相关性 (Relevance)</SelectItem>
+                    <SelectItem value="hot">热门 (Hot)</SelectItem>
+                    <SelectItem value="top">最多赞 (Top)</SelectItem>
+                    <SelectItem value="new">最新 (New)</SelectItem>
+                    <SelectItem value="comments">最多评论 (Comments)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Reddit · 时间范围</Label>
+                <Select
+                  value={config.reddit_time_range || 'all'}
+                  onValueChange={(value) => updateConfig({ reddit_time_range: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">不限 (All Time)</SelectItem>
+                    <SelectItem value="hour">1小时内 (Past Hour)</SelectItem>
+                    <SelectItem value="day">24小时内 (24 Hours)</SelectItem>
+                    <SelectItem value="week">一周内 (Past Week)</SelectItem>
+                    <SelectItem value="month">一月内 (Past Month)</SelectItem>
+                    <SelectItem value="year">一年内 (Past Year)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">Reddit · 限定社区 (可选)</Label>
+                <Input
+                  placeholder="如 ArtificialInteligence"
+                  value={config.reddit_subreddit || ''}
+                  onChange={(e) => updateConfig({ reddit_subreddit: e.target.value })}
                   disabled={isDisabled}
                   className="h-8 text-xs"
                 />

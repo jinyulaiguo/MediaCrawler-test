@@ -33,8 +33,14 @@ SUPPORTED_EGO_LITE_PLATFORMS = {
     PlatformEnum.XIANYU.value,
     PlatformEnum.BOSS.value,
     PlatformEnum.X.value,
+    PlatformEnum.REDDIT.value,
 }
-ONLY_EGO_LITE_PLATFORMS = {PlatformEnum.XIANYU.value, PlatformEnum.BOSS.value, PlatformEnum.X.value}
+ONLY_EGO_LITE_PLATFORMS = {
+    PlatformEnum.XIANYU.value,
+    PlatformEnum.BOSS.value,
+    PlatformEnum.X.value,
+    PlatformEnum.REDDIT.value,
+}
 
 
 class CrawlerManager:
@@ -424,6 +430,7 @@ class CrawlerManager:
                 PlatformEnum.XIANYU.value: "run_xy_ego_agent.py",
                 PlatformEnum.BOSS.value: "run_boss_ego_agent.py",
                 PlatformEnum.X.value: "run_x_ego_agent.py",
+                PlatformEnum.REDDIT.value: "run_reddit_ego_agent.py",
             }
             script_name = script_map[platform]
             cmd = [
@@ -469,6 +476,16 @@ class CrawlerManager:
                     cmd.extend(["--since", config.x_since])
                 if config.x_until:
                     cmd.extend(["--until", config.x_until])
+                return cmd
+            if platform == PlatformEnum.REDDIT.value:
+                if not config.enable_comments:
+                    cmd.append("--no-comments")
+                if config.enable_sub_comments:
+                    cmd.append("--enable-sub-comments")
+                cmd.extend(["--sort", config.reddit_sort or "relevance"])
+                cmd.extend(["--time-range", config.reddit_time_range or "all"])
+                if config.reddit_subreddit:
+                    cmd.extend(["--subreddit", config.reddit_subreddit])
                 return cmd
             if not config.enable_comments:
                 cmd.append("--no-comments")

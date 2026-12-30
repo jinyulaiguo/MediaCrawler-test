@@ -19,6 +19,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   xy: '闲鱼',
   boss: 'BOSS直聘',
   x: 'X',
+  reddit: 'Reddit',
 }
 
 const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {

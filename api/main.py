@@ -163,6 +163,7 @@ async def get_platforms():
             {"value": "xy", "label": "Xianyu", "icon": "shopping-bag"},
             {"value": "boss", "label": "Boss Zhipin", "icon": "briefcase"},
             {"value": "x", "label": "X (Twitter)", "icon": "twitter"},
+            {"value": "reddit", "label": "Reddit", "icon": "globe"},
         ]
     }
 

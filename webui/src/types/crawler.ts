@@ -41,6 +41,9 @@ export interface CrawlerConfig {
   x_min_retweets?: number
   x_since?: string
   x_until?: string
+  reddit_sort?: string
+  reddit_time_range?: string
+  reddit_subreddit?: string
 }
 
 export interface CrawlerStatus {

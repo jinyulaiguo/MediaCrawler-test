@@ -18,6 +18,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   xy: '闲鱼',
   boss: 'BOSS直聘',
   x: 'X',
+  reddit: 'Reddit',
 }
 
 const MORE_PLATFORMS = new Set(['ks', 'bili', 'wb', 'tieba', 'zhihu'])

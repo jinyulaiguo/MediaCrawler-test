@@ -51,6 +51,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   xy: '闲鱼 (xianyu)',
   boss: 'BOSS直聘 (boss)',
   x: 'X (Twitter)',
+  reddit: 'Reddit',
 }
 
 export function DataExplorer() {
