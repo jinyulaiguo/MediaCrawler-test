@@ -24,6 +24,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from analytics.boss_analyzer import compute_boss_insights, load_boss_records
+
 router = APIRouter(prefix="/data", tags=["data"])
 
 # Data directory
@@ -288,3 +290,20 @@ async def get_data_stats():
                 continue
 
     return stats
+
+
+@router.get("/boss/insights")
+async def get_boss_insights(
+    exclude_headhunter: bool = Query(default=True),
+    active_only: bool = Query(default=True),
+    min_samples: int = Query(default=1, ge=1, le=50),
+):
+    """Return cleaned BOSS Zhipin salary matrix, noise counts, and skill premium insights."""
+    records = load_boss_records(DATA_DIR)
+    return compute_boss_insights(
+        records,
+        exclude_headhunter=exclude_headhunter,
+        active_only=active_only,
+        min_samples=min_samples,
+        include_clean_records=False,
+    )

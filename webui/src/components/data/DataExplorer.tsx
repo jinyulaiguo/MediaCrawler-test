@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FolderOpen, RefreshCw } from 'lucide-react'
+import { FolderOpen, RefreshCw, BarChart3 } from 'lucide-react'
 import { dataApi } from '@/lib/api'
 import { FileCard } from './FileCard'
+import { BossInsightsPanel } from './BossInsightsPanel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 
@@ -59,6 +60,7 @@ const PLATFORM_LABELS: Record<string, string> = {
 
 export function DataExplorer() {
   const { t } = useTranslation('data')
+  const [viewMode, setViewMode] = useState<'files' | 'boss_insights'>('files')
   const [activePlatform, setActivePlatform] = useState<string>('all')
   const [activeTab, setActiveTab] = useState<string>('all')
 
@@ -120,6 +122,31 @@ export function DataExplorer() {
           <Badge variant="default" className="font-mono">
             {t('explorer.records', { count: files.length })}
           </Badge>
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle ml-2">
+            <button
+              type="button"
+              onClick={() => setViewMode('files')}
+              className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors ${
+                viewMode === 'files'
+                  ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
+                  : 'text-cyber-text-secondary hover:text-cyber-text-primary'
+              }`}
+            >
+              文件浏览
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('boss_insights')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono transition-colors ${
+                viewMode === 'boss_insights'
+                  ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
+                  : 'text-cyber-text-secondary hover:text-cyber-text-primary'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              Boss 招聘洞察
+            </button>
+          </div>
         </div>
         <Button
           variant="outline"
@@ -133,8 +160,14 @@ export function DataExplorer() {
         </Button>
       </div>
 
-      {/* Platform Filter Tabs */}
-      {files.length > 0 && (
+      {viewMode === 'boss_insights' ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <BossInsightsPanel />
+        </div>
+      ) : (
+        <>
+          {/* Platform Filter Tabs */}
+          {files.length > 0 && (
         <div className="flex items-center gap-2 mb-3 flex-wrap">
           <span className="text-xs font-mono text-cyber-text-muted">平台:</span>
           <button
@@ -219,6 +252,8 @@ export function DataExplorer() {
             <FileCard key={file.path} file={file} />
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   )
