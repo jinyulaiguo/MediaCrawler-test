@@ -73,7 +73,7 @@ def parse_rating_list(rating_filter: str) -> List[int]:
     return _RATING_FILTER_MAP.get((rating_filter or "1_3").strip().lower(), [1, 2, 3])
 
 
-async def _run_ego_nodejs(script: str, timeout_sec: int = 180) -> Dict[str, Any]:
+async def _run_ego_nodejs(script: str, timeout_sec: int = 600) -> Dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         "ego-browser",
         "nodejs",
@@ -111,13 +111,17 @@ def _build_collect_script(
     sort_by: str,
     min_delay_sec: float = 2.0,
     max_delay_sec: float = 5.0,
+    max_notes: int = 20,
 ) -> str:
+    max_pages = min(40, max(1, (max_notes + 7) // 8))
     payload = json.dumps(
         {
             "spaceName": space_name,
             "targets": targets,
             "ratings": ratings,
             "sortBy": sort_by,
+            "maxPages": max_pages,
+            "targetReviews": max(20, max_notes * 2),
             "minDelayMs": int(max(0.2, min_delay_sec) * 1000),
             "maxDelayMs": int(max(min_delay_sec, max_delay_sec, 0.3) * 1000),
         },
@@ -158,111 +162,143 @@ try {{
     }}
     await randWait();
 
-    const res = await page.evaluate((ctx) => {{
-      const {{ slug, sourceKey, pageUrl }} = ctx;
-      const hasCaptcha = Boolean(
-        document.querySelector('iframe[src*="captcha-delivery"], script[src*="captcha-delivery"]')
-      );
-      if (hasCaptcha) {{
-        return {{ risk: true, slug, reviews: [] }};
-      }}
+    const seenReviews = new Set();
+    const allReviews = [];
+    let prodName = t.slug;
 
-      const productName = (
-        document.querySelector("h1")?.innerText ||
-        document.title.split("Reviews")[0] ||
-        slug
-      ).trim();
-
-      const articles = Array.from(document.querySelectorAll("article[id*='review']"));
-      const reviews = [];
-
-      for (const art of articles) {{
-        const rawId = art.id || "";
-        const idMatch = rawId.match(/(\\d+)$/);
-        const reviewId = idMatch ? `g2_${{idMatch[1]}}` : rawId;
-        if (!reviewId) continue;
-
-        const lines = (art.innerText || "").split("\\n").map(s => s.trim()).filter(Boolean);
-        let rating = 0;
-        let ratingIdx = -1;
-        for (let i = 0; i < lines.length; i++) {{
-          const rm = lines[i].match(/^([1-5])(?:\\.\\d)?\\/5$/);
-          if (rm) {{
-            rating = parseInt(rm[1], 10);
-            ratingIdx = i;
-            break;
-          }}
+    for (let pageNo = 1; pageNo <= cfg.maxPages; pageNo++) {{
+      const res = await page.evaluate((ctx) => {{
+        const {{ slug, sourceKey, pageUrl }} = ctx;
+        const hasCaptcha = Boolean(
+          document.querySelector('iframe[src*="captcha-delivery"], script[src*="captcha-delivery"]')
+        );
+        if (hasCaptcha) {{
+          return {{ risk: true, slug, reviews: [] }};
         }}
 
-        let author = lines[0] || "";
-        let authorRole = "";
-        let companySize = "";
-        let reviewTime = "";
-        let title = "";
+        const productName = (
+          document.querySelector("h1")?.innerText ||
+          document.title.split("Reviews")[0] ||
+          slug
+        ).trim();
 
-        for (let i = 0; i < (ratingIdx > 0 ? ratingIdx : Math.min(8, lines.length)); i++) {{
-          const line = lines[i];
-          if (/^\\d{{1,2}}\\/\\d{{1,2}}\\/\\d{{4}}$/.test(line)) {{
-            reviewTime = line;
-          }} else if (/^(Small-Business|Mid-Market|Enterprise)/i.test(line)) {{
-            companySize = line;
-          }} else if (line.startsWith('"') && line.endsWith('"')) {{
-            title = line.slice(1, -1);
-          }} else if (i === 1 && !/^(Guest users|Current User|Validated)/i.test(line)) {{
-            authorRole = line;
-          }}
-        }}
+        const articles = Array.from(document.querySelectorAll("article[id*='review']"));
+        const reviews = [];
 
-        function extractSection(prefix) {{
-          const start = lines.findIndex(l => l.toLowerCase().startsWith(prefix.toLowerCase()));
-          if (start === -1) return "";
-          const buf = [];
-          for (let j = start + 1; j < lines.length; j++) {{
-            const l = lines[j];
-            if (
-              l.startsWith("Review collected by and hosted on G2") ||
-              l.startsWith("What do you like best") ||
-              l.startsWith("What do you dislike") ||
-              l.startsWith("What problems is") ||
-              l === "Show More"
-            ) {{
-              if (buf.length > 0 || l.startsWith("What ")) break;
-              continue;
+        for (const art of articles) {{
+          const rawId = art.id || "";
+          const idMatch = rawId.match(/(\\d+)$/);
+          const reviewId = idMatch ? `g2_${{idMatch[1]}}` : rawId;
+          if (!reviewId) continue;
+
+          const lines = (art.innerText || "").split("\\n").map(s => s.trim()).filter(Boolean);
+          let rating = 0;
+          let ratingIdx = -1;
+          for (let i = 0; i < lines.length; i++) {{
+            const rm = lines[i].match(/^([1-5])(?:\\.\\d)?\\/5$/);
+            if (rm) {{
+              rating = parseInt(rm[1], 10);
+              ratingIdx = i;
+              break;
             }}
-            buf.push(l);
           }}
-          return buf.join(" ").trim();
+
+          let author = lines[0] || "";
+          let authorRole = "";
+          let companySize = "";
+          let reviewTime = "";
+          let title = "";
+
+          for (let i = 0; i < (ratingIdx > 0 ? ratingIdx : Math.min(8, lines.length)); i++) {{
+            const line = lines[i];
+            if (/^\\d{{1,2}}\\/\\d{{1,2}}\\/\\d{{4}}$/.test(line)) {{
+              reviewTime = line;
+            }} else if (/^(Small-Business|Mid-Market|Enterprise)/i.test(line)) {{
+              companySize = line;
+            }} else if (line.startsWith('"') && line.endsWith('"')) {{
+              title = line.slice(1, -1);
+            }} else if (i === 1 && !/^(Guest users|Current User|Validated)/i.test(line)) {{
+              authorRole = line;
+            }}
+          }}
+
+          function extractSection(prefix) {{
+            const start = lines.findIndex(l => l.toLowerCase().startsWith(prefix.toLowerCase()));
+            if (start === -1) return "";
+            const buf = [];
+            for (let j = start + 1; j < lines.length; j++) {{
+              const l = lines[j];
+              if (
+                l.startsWith("Review collected by and hosted on G2") ||
+                l.startsWith("What do you like best") ||
+                l.startsWith("What do you dislike") ||
+                l.startsWith("What problems is") ||
+                l === "Show More"
+              ) {{
+                if (buf.length > 0 || l.startsWith("What ")) break;
+                continue;
+              }}
+              buf.push(l);
+            }}
+            return buf.join(" ").trim();
+          }}
+
+          const pros = extractSection("What do you like best");
+          const cons = extractSection("What do you dislike");
+          const problemsSolved = extractSection("What problems is");
+
+          reviews.push({{
+            review_id: reviewId,
+            product_slug: slug,
+            product_name: productName,
+            rating,
+            title,
+            pros,
+            cons,
+            problems_solved: problemsSolved,
+            author,
+            author_role: authorRole,
+            company_size: companySize,
+            review_time: reviewTime,
+            review_url: `${{pageUrl.split("?")[0]}}#${{rawId}}`,
+            source_key: sourceKey,
+          }});
         }}
+        return {{ risk: false, slug, product_name: productName, reviews }};
+      }}, {{ slug: t.slug, sourceKey: t.sourceKey, pageUrl: url }});
 
-        const pros = extractSection("What do you like best");
-        const cons = extractSection("What do you dislike");
-        const problemsSolved = extractSection("What problems is");
-
-        reviews.push({{
-          review_id: reviewId,
-          product_slug: slug,
-          product_name: productName,
-          rating,
-          title,
-          pros,
-          cons,
-          problems_solved: problemsSolved,
-          author,
-          author_role: authorRole,
-          company_size: companySize,
-          review_time: reviewTime,
-          review_url: `${{pageUrl.split("?")[0]}}#${{rawId}}`,
-          source_key: sourceKey,
-        }});
+      if (res.risk) {{
+        riskDetected = true;
+        break;
       }}
-      return {{ risk: false, slug, product_name: productName, reviews }};
-    }}, {{ slug: t.slug, sourceKey: t.sourceKey, pageUrl: url }});
+      prodName = res.product_name || prodName;
+      let added = 0;
+      for (const r of res.reviews || []) {{
+        if (!seenReviews.has(r.review_id)) {{
+          seenReviews.add(r.review_id);
+          allReviews.push(r);
+          added += 1;
+        }}
+      }}
+      if (added === 0 || allReviews.length >= cfg.targetReviews || pageNo >= cfg.maxPages) break;
 
-    if (res.risk) {{
-      riskDetected = true;
-      break;
+      const clickedNext = await page.evaluate(() => {{
+        const nextBtn =
+          document.querySelector('a[rel="next"], a[aria-label*="Next"], button[aria-label*="Next"]') ||
+          Array.from(document.querySelectorAll('a, button')).find(
+            (el) => /^next$/i.test((el.innerText || '').trim()) && !el.disabled
+          );
+        if (!nextBtn) return false;
+        nextBtn.scrollIntoView({{ block: "center" }});
+        nextBtn.click();
+        return true;
+      }});
+      if (!clickedNext) break;
+      await randWait();
     }}
-    output.push(res);
+
+    if (riskDetected) break;
+    output.push({{ risk: false, slug: t.slug, product_name: prodName, reviews: allReviews }});
   }}
   console.log("__MC_RESULT__:" + JSON.stringify({{ status: riskDetected ? "risk_blocked" : "ok", products: output }}));
 }} finally {{
@@ -304,6 +340,7 @@ async def run_g2_ego_agent(cfg: G2EgoAgentConfig) -> G2EgoAgentReport:
         sort_by=cfg.sort_by or "most_recent",
         min_delay_sec=cfg.min_delay_sec,
         max_delay_sec=cfg.max_delay_sec,
+        max_notes=cfg.max_notes,
     )
     raw_res = await _run_ego_nodejs(script)
     if raw_res.get("status") == "risk_blocked":

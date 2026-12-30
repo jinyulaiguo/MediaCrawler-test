@@ -140,7 +140,7 @@ await page.goto({json.dumps(search_url)}, {{ waitUntil: "domcontentloaded" }});
 await sleep(4000);
 
 const knownSet = {known_json};
-const maxScrolls = Math.min(25, Math.max(2, Math.ceil({max_items} / 10) + 3));
+const maxScrolls = Math.min(100, Math.max(2, Math.ceil({max_items} / 12) + 4));
 
 const extractPageState = async (limit) => page.evaluate((ctx) => {{
   const text = document.body ? document.body.innerText : "";
@@ -332,7 +332,8 @@ async def run_boss_ego_agent(cfg: BossEgoAgentConfig) -> BossEgoAgentReport:
                     card_fetch_limit,
                     existing_ids=existing_ids if cfg.skip_existing else None,
                     target_new=remaining,
-                )
+                ),
+                timeout_sec=600.0,
             )
             report.keywords_processed += 1
 

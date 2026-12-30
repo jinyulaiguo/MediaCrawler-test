@@ -70,7 +70,7 @@ def parse_rating_set(rating_filter: str) -> Set[int]:
     return _RATING_FILTER_MAP.get((rating_filter or "1_3").strip().lower(), {1, 2, 3})
 
 
-async def _run_ego_nodejs(script: str, timeout_sec: int = 180) -> Dict[str, Any]:
+async def _run_ego_nodejs(script: str, timeout_sec: int = 600) -> Dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         "ego-browser",
         "nodejs",
@@ -293,6 +293,8 @@ async def run_cws_ego_agent(cfg: CwsEgoAgentConfig) -> CwsEgoAgentReport:
         utils.logger.info(f"[cws.ego_agent] 已加载历史去重 ID {len(known_ids)} 条")
 
     target_per_app = max(20, cfg.max_notes * 2)
+    effective_max_apps = max(cfg.max_apps_per_keyword, min(15, (cfg.max_notes + 49) // 50))
+    effective_load_more = max(cfg.max_load_more, min(50, (cfg.max_notes + 9) // 10))
     script = _build_collect_script(
         space_name=cfg.space_name,
         mode=mode,
@@ -300,8 +302,8 @@ async def run_cws_ego_agent(cfg: CwsEgoAgentConfig) -> CwsEgoAgentReport:
         ext_ids=ext_ids,
         lang=cfg.lang or "en",
         sort_by=cfg.sort_by or "recent",
-        max_apps=max(1, cfg.max_apps_per_keyword),
-        max_load_more=max(1, cfg.max_load_more),
+        max_apps=effective_max_apps,
+        max_load_more=effective_load_more,
         target_reviews_per_app=target_per_app,
         min_delay_sec=cfg.min_delay_sec,
         max_delay_sec=cfg.max_delay_sec,

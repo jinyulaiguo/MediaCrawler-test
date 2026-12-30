@@ -200,6 +200,40 @@ console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
 """
 
 
+def _build_scroll_search_step_script(space_name: str, max_items: int) -> str:
+    return f"""
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const task = await useTaskSpace({json.dumps(space_name)});
+const page = task.page("p1");
+await page.evaluate(() => window.scrollBy(0, 1100));
+await sleep(1800);
+
+const res = await page.evaluate((limit) => {{
+  const text = document.body ? document.body.innerText : "";
+  const url = location.href;
+  const loginRequired = url.includes("/login") || url.includes("/i/flow/login") || !!document.querySelector('[data-testid="loginButton"]');
+  const riskMarkers = ["Rate limit exceeded", "Verify your identity", "Something went wrong", "Account suspended"];
+  const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+
+  const seen = new Set();
+  const cards = [];
+  const anchors = Array.from(document.querySelectorAll('a[href*="/status/"]'));
+  for (const a of anchors) {{
+    const href = a.getAttribute("href") || "";
+    const m = href.match(/^\\/([^/]+)\\/status\\/(\\d+)$/);
+    if (m && m[2] && !seen.has(m[2])) {{
+      seen.add(m[2]);
+      cards.push({{ tweet_id: m[2], url: "https://x.com" + href }});
+      if (cards.length >= limit) break;
+    }}
+  }}
+  return {{ loginRequired, hitRisk, cards, scrollY: window.scrollY }};
+}}, {max_items});
+
+console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
+"""
+
+
 def _build_detail_round_script(
     space_name: str,
     tweet_url: str,
@@ -329,50 +363,84 @@ async def run_x_ego_agent(cfg: XEgoAgentConfig) -> XEgoAgentReport:
                 report.message = f"搜索页检测到风控提示: {search_res['hitRisk']}"
                 return report
 
-            for card in search_res.get("cards", []):
-                if report.tweets_visited >= cfg.max_notes:
+            seen_in_search: set[str] = set()
+            max_scrolls = min(150, max(6, cfg.max_notes * 2))
+            stale_scrolls = 0
+            current_cards = search_res.get("cards", [])
+
+            for scroll_idx in range(max_scrolls + 1):
+                new_cards_found = False
+                for card in current_cards:
+                    if report.tweets_visited >= cfg.max_notes:
+                        break
+
+                    tweet_id = card["tweet_id"]
+                    if tweet_id in seen_in_search:
+                        continue
+                    seen_in_search.add(tweet_id)
+                    new_cards_found = True
+
+                    if cfg.skip_existing and tweet_id in existing_ids:
+                        utils.logger.info(f"[x.ego_agent] 推文 {tweet_id} 今日已采集，跳过")
+                        continue
+
+                    delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
+                    utils.logger.info(f"[x.ego_agent] 等待 {delay:.2f}s 后打开推文 {tweet_id}")
+                    await asyncio.sleep(delay)
+
+                    detail_res = await _run_ego_nodejs(
+                        _build_detail_round_script(
+                            cfg.space_name,
+                            card["url"],
+                            tweet_id,
+                            enable_comments=cfg.enable_comments,
+                            max_comment_scrolls=cfg.max_comment_scrolls,
+                        )
+                    )
+                    report.tweets_visited += 1
+                    existing_ids.add(tweet_id)
+
+                    res = await ingest_x_payload(
+                        detail_res,
+                        source_keyword=keyword,
+                        save_option=cfg.save_option,
+                        enable_comments=cfg.enable_comments,
+                        persist=True,
+                    )
+                    if res.risk_detected:
+                        report.risk_detected = True
+                        report.risk_code = res.risk_code
+                        report.status = "login_required" if res.status == "login_required" else "risk_blocked"
+                        report.message = res.risk_reason or "详情页触发风控限制"
+                        return report
+
+                    report.tweets_saved += res.tweets_saved
+                    report.replies_saved += res.replies_saved
+                    for tid in res.tweet_ids:
+                        if tid not in report.tweet_ids:
+                            report.tweet_ids.append(tid)
+
+                if report.tweets_visited >= cfg.max_notes or scroll_idx >= max_scrolls:
                     break
 
-                tweet_id = card["tweet_id"]
-                if cfg.skip_existing and tweet_id in existing_ids:
-                    utils.logger.info(f"[x.ego_agent] 推文 {tweet_id} 今日已采集，跳过")
-                    continue
+                stale_scrolls = 0 if new_cards_found else (stale_scrolls + 1)
+                if stale_scrolls >= 4:
+                    break
 
-                delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
-                utils.logger.info(f"[x.ego_agent] 等待 {delay:.2f}s 后打开推文 {tweet_id}")
-                await asyncio.sleep(delay)
-
-                detail_res = await _run_ego_nodejs(
-                    _build_detail_round_script(
-                        cfg.space_name,
-                        card["url"],
-                        tweet_id,
-                        enable_comments=cfg.enable_comments,
-                        max_comment_scrolls=cfg.max_comment_scrolls,
-                    )
+                step_res = await _run_ego_nodejs(
+                    _build_scroll_search_step_script(cfg.space_name, card_fetch_limit)
                 )
-                report.tweets_visited += 1
-                existing_ids.add(tweet_id)
-
-                res = await ingest_x_payload(
-                    detail_res,
-                    source_keyword=keyword,
-                    save_option=cfg.save_option,
-                    enable_comments=cfg.enable_comments,
-                    persist=True,
-                )
-                if res.risk_detected:
-                    report.risk_detected = True
-                    report.risk_code = res.risk_code
-                    report.status = "login_required" if res.status == "login_required" else "risk_blocked"
-                    report.message = res.risk_reason or "详情页触发风控限制"
+                if step_res.get("loginRequired"):
+                    report.status = "login_required"
+                    report.message = "检测到 X 未登录或登录失效"
                     return report
-
-                report.tweets_saved += res.tweets_saved
-                report.replies_saved += res.replies_saved
-                for tid in res.tweet_ids:
-                    if tid not in report.tweet_ids:
-                        report.tweet_ids.append(tid)
+                if step_res.get("hitRisk"):
+                    report.status = "risk_blocked"
+                    report.risk_detected = True
+                    report.risk_code = "DOM_RISK_MARKER"
+                    report.message = f"搜索滚动检测到风控提示: {step_res['hitRisk']}"
+                    return report
+                current_cards = step_res.get("cards", [])
 
         report.message = (
             f"采集完成：共浏览 {report.tweets_visited} 条推文，"

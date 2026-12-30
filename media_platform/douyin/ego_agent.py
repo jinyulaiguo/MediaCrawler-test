@@ -279,6 +279,51 @@ console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(result));
 """
 
 
+def _build_scroll_search_step_script(space_name: str, max_notes: int) -> str:
+    return f"""
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const task = await useTaskSpace({json.dumps(space_name)});
+const page = task.page("p1");
+await page.evaluate(() => window.scrollBy(0, 1100));
+await sleep(2000);
+
+const result = await page.evaluate((limit) => {{
+  const text = document.body?.innerText || "";
+  const loginRequired = text.includes("登录后查看更多") || !!document.querySelector("#login-pannel, .login-guide-container");
+  const riskMarkers = ["滑动验证", "安全验证", "请完成验证", "验证码", "访问过于频繁"];
+  const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+
+  const cards = [];
+  const seen = new Set();
+  const isVisible = (node) => {{
+    if (!node) return false;
+    const r = node.getBoundingClientRect();
+    return r.width > 10 && r.height > 10;
+  }};
+
+  const links = document.querySelectorAll('[data-e2e="scroll-list"] a[href*="/video/"], a[href*="/video/"]');
+  for (let i = 0; i < links.length && cards.length < limit; i++) {{
+    const link = links[i];
+    const href = link.getAttribute("href") || "";
+    const match = href.match(/\\/video\\/(\\d+)/);
+    if (!match) continue;
+    const awemeId = match[1];
+    if (seen.has(awemeId)) continue;
+    const visual = link.querySelector("img, .videoImage") || link;
+    if (!isVisible(visual) && !isVisible(link)) continue;
+    seen.add(awemeId);
+    visual.setAttribute("data-mc-aweme-id", awemeId);
+    cards.push({{ aweme_id: awemeId, href }});
+  }}
+
+  const captured = Array.isArray(window.__mc_captured) ? window.__mc_captured.splice(0) : [];
+  return {{ loginRequired, hitRisk, cards, captured }};
+}}, {int(max_notes)});
+
+console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(result));
+"""
+
+
 def _build_detail_round_script(
     space_name: str,
     aweme_id: str,
@@ -518,53 +563,87 @@ async def run_douyin_ego_agent(cfg: DouyinEgoAgentConfig) -> DouyinEgoAgentRepor
             ):
                 return report
 
-            for card in search_res.get("cards", []):
-                if report.awemes_visited >= cfg.max_notes:
+            seen_in_search: set[str] = set()
+            max_scrolls = min(150, max(6, cfg.max_notes * 2))
+            stale_scrolls = 0
+            cards = search_res.get("cards", [])
+
+            for scroll_idx in range(max_scrolls + 1):
+                new_cards_found = False
+                for card in cards:
+                    if report.awemes_visited >= cfg.max_notes:
+                        break
+
+                    aweme_id = card["aweme_id"]
+                    if aweme_id in seen_in_search:
+                        continue
+                    seen_in_search.add(aweme_id)
+                    new_cards_found = True
+
+                    if cfg.skip_existing and aweme_id in existing_ids:
+                        utils.logger.info(f"[dy.ego_agent] 视频 {aweme_id} 今日已采集，跳过点击")
+                        continue
+
+                    delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
+                    utils.logger.info(f"[dy.ego_agent] 等待 {delay:.2f}s 后打开视频 {aweme_id}")
+                    await asyncio.sleep(delay)
+
+                    detail_res = await _run_ego_nodejs(
+                        _build_detail_round_script(
+                            cfg.space_name,
+                            aweme_id,
+                            max_comment_scrolls=cfg.max_comment_scrolls,
+                        )
+                    )
+                    if not detail_res.get("found"):
+                        utils.logger.warning(f"[dy.ego_agent] 未找到视频卡片 {aweme_id}，跳过")
+                        continue
+
+                    report.awemes_visited += 1
+                    existing_ids.add(aweme_id)
+
+                    if detail_res.get("loginRequired"):
+                        report.status = "login_required"
+                        report.message = "详情页要求登录，请先在 ego-lite 人工登录后重试"
+                        return report
+
+                    if detail_res.get("hitRisk"):
+                        report.status = "risk_blocked"
+                        report.risk_detected = True
+                        report.risk_code = "DOM_RISK_MARKER"
+                        report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                        return report
+
+                    if await _ingest_captured_items(
+                        detail_res.get("captured", []),
+                        keyword=keyword,
+                        aweme_id=aweme_id,
+                        cfg=cfg,
+                        report=report,
+                    ):
+                        return report
+
+                if report.awemes_visited >= cfg.max_notes or scroll_idx >= max_scrolls:
                     break
 
-                aweme_id = card["aweme_id"]
-                if cfg.skip_existing and aweme_id in existing_ids:
-                    utils.logger.info(f"[dy.ego_agent] 视频 {aweme_id} 今日已采集，跳过点击")
-                    continue
+                stale_scrolls = 0 if new_cards_found else (stale_scrolls + 1)
+                if stale_scrolls >= 4:
+                    break
 
-                delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
-                utils.logger.info(f"[dy.ego_agent] 等待 {delay:.2f}s 后打开视频 {aweme_id}")
-                await asyncio.sleep(delay)
-
-                detail_res = await _run_ego_nodejs(
-                    _build_detail_round_script(
-                        cfg.space_name,
-                        aweme_id,
-                        max_comment_scrolls=cfg.max_comment_scrolls,
-                    )
+                step_res = await _run_ego_nodejs(
+                    _build_scroll_search_step_script(cfg.space_name, card_fetch_limit)
                 )
-                if not detail_res.get("found"):
-                    utils.logger.warning(f"[dy.ego_agent] 未找到视频卡片 {aweme_id}，跳过")
-                    continue
-
-                report.awemes_visited += 1
-                existing_ids.add(aweme_id)
-
-                if detail_res.get("loginRequired"):
+                if step_res.get("loginRequired"):
                     report.status = "login_required"
-                    report.message = "详情页要求登录，请先在 ego-lite 人工登录后重试"
+                    report.message = "搜索滚动要求登录，请先在 ego-lite 人工登录后重试"
                     return report
-
-                if detail_res.get("hitRisk"):
+                if step_res.get("hitRisk"):
                     report.status = "risk_blocked"
                     report.risk_detected = True
                     report.risk_code = "DOM_RISK_MARKER"
-                    report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                    report.message = f"搜索滚动检测到风控提示: {step_res['hitRisk']}"
                     return report
-
-                if await _ingest_captured_items(
-                    detail_res.get("captured", []),
-                    keyword=keyword,
-                    aweme_id=aweme_id,
-                    cfg=cfg,
-                    report=report,
-                ):
-                    return report
+                cards = step_res.get("cards", [])
 
                 if detail_res.get("html"):
                     html_res = await ingest_douyin_payload(

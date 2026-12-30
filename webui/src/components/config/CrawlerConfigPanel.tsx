@@ -599,12 +599,12 @@ export function CrawlerConfigPanel() {
             <Input
               type="number"
               min={1}
-              max={500}
+              max={5000}
               value={config.max_notes_count ?? 20}
               onChange={(e) => {
                 const parsed = parseInt(e.target.value, 10)
                 updateConfig({
-                  max_notes_count: Number.isFinite(parsed) ? Math.min(500, Math.max(1, parsed)) : 20,
+                  max_notes_count: Number.isFinite(parsed) ? Math.min(5000, Math.max(1, parsed)) : 20,
                 })
               }}
               disabled={isDisabled}

@@ -189,6 +189,55 @@ console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
 """
 
 
+def _build_next_page_step_script(space_name: str, max_items: int) -> str:
+    return f"""
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const task = await useTaskSpace({json.dumps(space_name)});
+const page = task.page("p1");
+
+const clickedNext = await page.evaluate(() => {{
+  const nextBtn =
+    document.querySelector('.ant-pagination-next:not(.ant-pagination-disabled) button, .ant-pagination-next:not(.ant-pagination-disabled)') ||
+    Array.from(document.querySelectorAll('button, a, span')).find(
+      (el) => (el.innerText || '').trim() === '下一页' && !el.disabled
+    );
+  if (nextBtn) {{
+    nextBtn.scrollIntoView({{ block: 'center' }});
+    nextBtn.click();
+    return true;
+  }}
+  window.scrollBy(0, 1200);
+  return false;
+}});
+await sleep(clickedNext ? 2600 : 1800);
+
+const res = await page.evaluate((limit) => {{
+  const text = document.body ? document.body.innerText : "";
+  const loginRequired = !!document.querySelector('iframe[src*="login.taobao"], iframe[src*="mini_login"]');
+  const riskMarkers = ["滑动验证", "安全验证", "请完成验证", "验证码", "访问过于频繁"];
+  const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+
+  const seen = new Set();
+  const cards = [];
+  const anchors = Array.from(document.querySelectorAll('a[href*="/item?id="]'));
+  for (const a of anchors) {{
+    try {{
+      const u = new URL(a.href, location.origin);
+      const id = u.searchParams.get("id");
+      if (id && !seen.has(id)) {{
+        seen.add(id);
+        cards.push({{ item_id: id, url: u.toString() }});
+        if (cards.length >= limit) break;
+      }}
+    }} catch (_) {{}}
+  }}
+  return {{ loginRequired, hitRisk, cards, clickedNext }};
+}}, {max_items});
+
+console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
+"""
+
+
 def _build_detail_round_script(space_name: str, item_url: str) -> str:
     return f"""
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -211,6 +260,55 @@ const res = await detailPage.evaluate(() => {{
 }});
 
 await detailPage.close();
+console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
+"""
+
+
+def _build_next_page_step_script(space_name: str, max_items: int) -> str:
+    return f"""
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const task = await useTaskSpace({json.dumps(space_name)});
+const page = task.page("p1");
+
+const clickedNext = await page.evaluate(() => {{
+  const nextBtn =
+    document.querySelector('.ant-pagination-next:not(.ant-pagination-disabled) button, .ant-pagination-next:not(.ant-pagination-disabled)') ||
+    Array.from(document.querySelectorAll('button, a, span')).find(
+      (el) => (el.innerText || '').trim() === '下一页' && !el.disabled
+    );
+  if (nextBtn) {{
+    nextBtn.scrollIntoView({{ block: 'center' }});
+    nextBtn.click();
+    return true;
+  }}
+  window.scrollBy(0, 1200);
+  return false;
+}});
+await sleep(clickedNext ? 2600 : 1800);
+
+const res = await page.evaluate((limit) => {{
+  const text = document.body ? document.body.innerText : "";
+  const loginRequired = !!document.querySelector('iframe[src*="login.taobao"], iframe[src*="mini_login"]');
+  const riskMarkers = ["滑动验证", "安全验证", "请完成验证", "验证码", "访问过于频繁"];
+  const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+
+  const seen = new Set();
+  const cards = [];
+  const anchors = Array.from(document.querySelectorAll('a[href*="/item?id="]'));
+  for (const a of anchors) {{
+    try {{
+      const u = new URL(a.href, location.origin);
+      const id = u.searchParams.get("id");
+      if (id && !seen.has(id)) {{
+        seen.add(id);
+        cards.push({{ item_id: id, url: u.toString() }});
+        if (cards.length >= limit) break;
+      }}
+    }} catch (_) {{}}
+  }}
+  return {{ loginRequired, hitRisk, cards, clickedNext }};
+}}, {max_items});
+
 console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
 """
 
@@ -303,54 +401,88 @@ async def run_xianyu_ego_agent(cfg: XianyuEgoAgentConfig) -> XianyuEgoAgentRepor
                 report.message = f"搜索页检测到风控提示: {search_res['hitRisk']}"
                 return report
 
-            for card in search_res.get("cards", []):
-                if report.items_visited >= cfg.max_notes:
+            seen_in_search: set[str] = set()
+            max_pages = min(60, max(5, cfg.max_notes // 10 + 4))
+            stale_pages = 0
+            cards = search_res.get("cards", [])
+
+            for page_idx in range(max_pages + 1):
+                new_cards_found = False
+                for card in cards:
+                    if report.items_visited >= cfg.max_notes:
+                        break
+
+                    item_id = card["item_id"]
+                    if item_id in seen_in_search:
+                        continue
+                    seen_in_search.add(item_id)
+                    new_cards_found = True
+
+                    if cfg.skip_existing and item_id in existing_ids:
+                        utils.logger.info(f"[xy.ego_agent] 商品 {item_id} 今日已采集，跳过点击")
+                        continue
+
+                    delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
+                    utils.logger.info(f"[xy.ego_agent] 等待 {delay:.2f}s 后打开商品 {item_id}")
+                    await asyncio.sleep(delay)
+
+                    detail_res = await _run_ego_nodejs(
+                        _build_detail_round_script(cfg.space_name, card["url"])
+                    )
+                    report.items_visited += 1
+                    existing_ids.add(item_id)
+
+                    if detail_res.get("loginRequired"):
+                        report.status = "login_required"
+                        report.message = "详情页要求登录，请先在 ego-lite 人工登录后重试"
+                        return report
+
+                    if detail_res.get("hitRisk"):
+                        report.status = "risk_blocked"
+                        report.risk_detected = True
+                        report.risk_code = "DOM_RISK_MARKER"
+                        report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                        return report
+
+                    for payload in detail_res.get("captured", []):
+                        res = await ingest_xianyu_payload(
+                            payload,
+                            source_keyword=keyword,
+                            save_option=cfg.save_option,
+                            persist=True,
+                        )
+                        if res.risk_detected:
+                            report.risk_detected = True
+                            report.risk_code = res.risk_code
+                            report.status = "login_required" if res.status == "login_required" else "risk_blocked"
+                            report.message = res.risk_reason or "接口返回风控限制信号"
+                            return report
+                        report.items_saved += res.items_saved
+                        for iid in res.item_ids:
+                            if iid not in report.item_ids:
+                                report.item_ids.append(iid)
+
+                if report.items_visited >= cfg.max_notes or page_idx >= max_pages:
                     break
 
-                item_id = card["item_id"]
-                if cfg.skip_existing and item_id in existing_ids:
-                    utils.logger.info(f"[xy.ego_agent] 商品 {item_id} 今日已采集，跳过点击")
-                    continue
+                stale_pages = 0 if new_cards_found else (stale_pages + 1)
+                if stale_pages >= 3:
+                    break
 
-                delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
-                utils.logger.info(f"[xy.ego_agent] 等待 {delay:.2f}s 后打开商品 {item_id}")
-                await asyncio.sleep(delay)
-
-                detail_res = await _run_ego_nodejs(
-                    _build_detail_round_script(cfg.space_name, card["url"])
+                step_res = await _run_ego_nodejs(
+                    _build_next_page_step_script(cfg.space_name, card_fetch_limit)
                 )
-                report.items_visited += 1
-                existing_ids.add(item_id)
-
-                if detail_res.get("loginRequired"):
+                if step_res.get("loginRequired"):
                     report.status = "login_required"
-                    report.message = "详情页要求登录，请先在 ego-lite 人工登录后重试"
+                    report.message = "翻页触发登录拦截，请先在 ego-lite 人工登录后重试"
                     return report
-
-                if detail_res.get("hitRisk"):
+                if step_res.get("hitRisk"):
                     report.status = "risk_blocked"
                     report.risk_detected = True
                     report.risk_code = "DOM_RISK_MARKER"
-                    report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                    report.message = f"翻页检测到风控提示: {step_res['hitRisk']}"
                     return report
-
-                for payload in detail_res.get("captured", []):
-                    res = await ingest_xianyu_payload(
-                        payload,
-                        source_keyword=keyword,
-                        save_option=cfg.save_option,
-                        persist=True,
-                    )
-                    if res.risk_detected:
-                        report.risk_detected = True
-                        report.risk_code = res.risk_code
-                        report.status = "login_required" if res.status == "login_required" else "risk_blocked"
-                        report.message = res.risk_reason or "接口返回风控限制信号"
-                        return report
-                    report.items_saved += res.items_saved
-                    for iid in res.item_ids:
-                        if iid not in report.item_ids:
-                            report.item_ids.append(iid)
+                cards = step_res.get("cards", [])
 
         report.message = f"采集完成：共浏览 {report.items_visited} 条商品，落盘 {report.items_saved} 条商品"
         return report

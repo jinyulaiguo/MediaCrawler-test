@@ -70,7 +70,15 @@ def build_reddit_search_url(keyword: str, cfg: RedditEgoAgentConfig) -> str:
     return f"https://www.reddit.com/search/?{urllib.parse.urlencode(params)}"
 
 
-def _build_search_round_script(space_name: str, search_url: str, max_items: int) -> str:
+def _build_search_round_script(
+    space_name: str,
+    search_url: str,
+    max_items: int,
+    existing_ids: Optional[set[str]] = None,
+    target_new: Optional[int] = None,
+) -> str:
+    known_json = json.dumps(sorted(existing_ids)) if existing_ids else "[]"
+    needed_new = target_new if target_new is not None else max_items
     return f"""
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let task;
@@ -83,13 +91,18 @@ const page = task.page("p1");
 await page.goto({json.dumps(search_url)}, {{ waitUntil: "domcontentloaded" }});
 await sleep(4500);
 
-const res = await page.evaluate((limit) => {{
+const knownSet = {known_json};
+const maxScrolls = Math.min(80, Math.max(2, Math.ceil({max_items} / 15) + 4));
+
+const extractPageState = async () => page.evaluate((ctx) => {{
   const text = (document.body ? document.body.innerText : "").toLowerCase();
   const riskMarkers = ["whoa there, pardner", "you have been blocked", "too many requests"];
   const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+  const known = new Set(ctx.known || []);
 
   const seen = new Set();
   const cards = [];
+  let newCount = 0;
   const anchors = Array.from(document.querySelectorAll('a[href*="/comments/"]'));
   for (const a of anchors) {{
     const href = a.getAttribute("href") || "";
@@ -101,11 +114,32 @@ const res = await page.evaluate((limit) => {{
         subreddit: m[1],
         json_url: "https://www.reddit.com/r/" + m[1] + "/comments/" + m[2] + ".json?sort=top&limit=30"
       }});
-      if (cards.length >= limit) break;
+      if (!known.has(m[2])) newCount += 1;
+      if (cards.length >= ctx.limit) break;
     }}
   }}
-  return {{ hitRisk, cards }};
-}}, {max_items});
+  return {{ hitRisk, cards, newCount, scrollHeight: document.body ? document.body.scrollHeight : 0 }};
+}}, {{ limit: {max_items}, known: knownSet }});
+
+let res = await extractPageState();
+if (!res.hitRisk) {{
+  let staleRounds = 0;
+  for (let i = 0; i < maxScrolls; i++) {{
+    if (res.newCount >= {needed_new} || res.cards.length >= {max_items}) break;
+    const prevCards = res.cards.length;
+    const prevHeight = res.scrollHeight;
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await sleep(2200);
+    res = await extractPageState();
+    if (res.hitRisk) break;
+    if (res.cards.length <= prevCards && res.scrollHeight <= prevHeight) {{
+      staleRounds += 1;
+      if (staleRounds >= 3) break;
+    }} else {{
+      staleRounds = 0;
+    }}
+  }}
+}}
 
 console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(res));
 """
@@ -198,7 +232,14 @@ async def run_reddit_ego_agent(cfg: RedditEgoAgentConfig) -> RedditEgoAgentRepor
             search_url = build_reddit_search_url(keyword, cfg)
             utils.logger.info(f"[reddit.ego_agent] 开始检索关键词: {keyword}, 剩余目标条数: {remaining}")
             search_res = await _run_ego_nodejs(
-                _build_search_round_script(cfg.space_name, search_url, card_fetch_limit)
+                _build_search_round_script(
+                    cfg.space_name,
+                    search_url,
+                    card_fetch_limit,
+                    existing_ids=existing_ids if cfg.skip_existing else None,
+                    target_new=remaining,
+                ),
+                timeout_sec=300.0,
             )
             report.keywords_processed += 1
 

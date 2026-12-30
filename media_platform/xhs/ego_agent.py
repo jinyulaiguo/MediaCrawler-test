@@ -262,6 +262,53 @@ console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(result));
 """
 
 
+def _build_scroll_search_step_script(space_name: str, max_notes: int) -> str:
+    return f"""
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const task = await useTaskSpace({json.dumps(space_name)});
+const page = task.page("p1");
+await page.evaluate(() => window.scrollBy(0, 1100));
+await sleep(2000);
+
+const result = await page.evaluate((limit) => {{
+  const text = document.body?.innerText || "";
+  const loginRequired = text.includes("登录后查看") || !!document.querySelector(".login-container, [class*='login-modal']");
+  const riskMarkers = ["滑动验证", "安全验证", "请完成验证", "验证码", "访问过于频繁"];
+  const hitRisk = riskMarkers.find((m) => text.includes(m)) || null;
+
+  const cards = [];
+  const seen = new Set();
+  const isVisible = (node) => {{
+    if (!node) return false;
+    const r = node.getBoundingClientRect();
+    return r.width > 5 && r.height > 5;
+  }};
+  const items = document.querySelectorAll("section.note-item");
+  for (let i = 0; i < items.length && cards.length < limit; i++) {{
+    const cardEl = items[i];
+    const link = cardEl.querySelector('a.cover, a[href*="/explore/"]');
+    const href = link?.getAttribute("href") || "";
+    const match = href.match(/\\/explore\\/([a-zA-Z0-9]+)/);
+    if (!match) continue;
+    const noteId = match[1];
+    if (seen.has(noteId)) continue;
+    const img = cardEl.querySelector("img");
+    const clickTarget = isVisible(img) ? img : (isVisible(link) ? link : (isVisible(cardEl) ? cardEl : null));
+    if (!clickTarget) continue;
+    let xsecToken = "";
+    try {{ xsecToken = new URL(href, location.origin).searchParams.get("xsec_token") || ""; }} catch (_) {{}}
+    seen.add(noteId);
+    clickTarget.setAttribute("data-mc-note-id", noteId);
+    cards.push({{ note_id: noteId, href, xsec_token: xsecToken }});
+  }}
+  const captured = Array.isArray(window.__mc_captured) ? window.__mc_captured.splice(0) : [];
+  return {{ loginRequired, hitRisk, cards, captured }};
+}}, {int(max_notes)});
+
+console.log({json.dumps(_RESULT_PREFIX)} + JSON.stringify(result));
+"""
+
+
 def _build_detail_round_script(
     space_name: str,
     note_id: str,
@@ -514,82 +561,115 @@ async def run_xhs_ego_agent(cfg: XhsEgoAgentConfig) -> XhsEgoAgentReport:
             ):
                 return report
 
+            seen_in_search: set[str] = set()
+            max_scrolls = min(150, max(6, cfg.max_notes * 2))
+            stale_scrolls = 0
             cards = search_res.get("cards", [])
-            for card in cards:
-                if report.notes_visited >= cfg.max_notes:
+
+            for scroll_idx in range(max_scrolls + 1):
+                new_cards_found = False
+                for card in cards:
+                    if report.notes_visited >= cfg.max_notes:
+                        break
+
+                    note_id = card["note_id"]
+                    if note_id in seen_in_search:
+                        continue
+                    seen_in_search.add(note_id)
+                    new_cards_found = True
+
+                    if cfg.skip_existing and note_id in existing_ids:
+                        utils.logger.info(f"[xhs.ego_agent] 笔记 {note_id} 今日已采集，跳过点击")
+                        continue
+
+                    card_xsec_token = card.get("xsec_token") or None
+                    delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
+                    utils.logger.info(f"[xhs.ego_agent] 等待 {delay:.2f}s 后打开笔记 {note_id}")
+                    await asyncio.sleep(delay)
+
+                    detail_res = await _run_ego_nodejs(
+                        _build_detail_round_script(
+                            cfg.space_name,
+                            note_id,
+                            max_comment_scrolls=cfg.max_comment_scrolls,
+                            expand_sub_comments=cfg.enable_sub_comments,
+                        )
+                    )
+                    if not detail_res.get("found"):
+                        utils.logger.warning(f"[xhs.ego_agent] 未找到卡片元素 {note_id}，跳过")
+                        continue
+
+                    report.notes_visited += 1
+                    existing_ids.add(note_id)
+
+                    if detail_res.get("loginRequired"):
+                        report.status = "login_required"
+                        report.message = "打开详情时触发登录拦截，已立即中止"
+                        return report
+
+                    if detail_res.get("hitRisk"):
+                        report.status = "risk_blocked"
+                        report.risk_detected = True
+                        report.risk_code = "DOM_RISK_MARKER"
+                        report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                        return report
+
+                    if await _ingest_captured_items(
+                        detail_res.get("captured", []),
+                        keyword=keyword,
+                        note_id=note_id,
+                        xsec_token=card_xsec_token,
+                        cfg=cfg,
+                        report=report,
+                    ):
+                        return report
+
+                    html = detail_res.get("html")
+                    if html:
+                        html_res = await ingest_xhs_payload(
+                            html,
+                            payload_type="note_html",
+                            note_id=note_id,
+                            xsec_token=card_xsec_token,
+                            source_keyword=keyword,
+                            save_option=cfg.save_option,
+                            enable_comments=cfg.enable_comments,
+                            enable_sub_comments=cfg.enable_sub_comments,
+                            enable_media=cfg.enable_media,
+                            persist=True,
+                        )
+                        if html_res.risk_detected:
+                            report.status = "risk_blocked"
+                            report.risk_detected = True
+                            report.risk_code = html_res.risk_code
+                            report.message = html_res.risk_reason or "详情页 HTML 触发风控检测"
+                            return report
+                        report.notes_saved += html_res.notes_saved
+                        for nid in html_res.note_ids:
+                            if nid not in report.note_ids:
+                                report.note_ids.append(nid)
+
+                if report.notes_visited >= cfg.max_notes or scroll_idx >= max_scrolls:
                     break
 
-                note_id = card["note_id"]
-                if cfg.skip_existing and note_id in existing_ids:
-                    utils.logger.info(f"[xhs.ego_agent] 笔记 {note_id} 今日已采集，跳过点击")
-                    continue
+                stale_scrolls = 0 if new_cards_found else (stale_scrolls + 1)
+                if stale_scrolls >= 4:
+                    break
 
-                card_xsec_token = card.get("xsec_token") or None
-                delay = random.uniform(cfg.min_delay_sec, cfg.max_delay_sec)
-                utils.logger.info(f"[xhs.ego_agent] 等待 {delay:.2f}s 后打开笔记 {note_id}")
-                await asyncio.sleep(delay)
-
-                detail_res = await _run_ego_nodejs(
-                    _build_detail_round_script(
-                        cfg.space_name,
-                        note_id,
-                        max_comment_scrolls=cfg.max_comment_scrolls,
-                        expand_sub_comments=cfg.enable_sub_comments,
-                    )
+                step_res = await _run_ego_nodejs(
+                    _build_scroll_search_step_script(cfg.space_name, card_fetch_limit)
                 )
-                if not detail_res.get("found"):
-                    utils.logger.warning(f"[xhs.ego_agent] 未找到卡片元素 {note_id}，跳过")
-                    continue
-
-                report.notes_visited += 1
-                existing_ids.add(note_id)
-
-                if detail_res.get("loginRequired"):
+                if step_res.get("loginRequired"):
                     report.status = "login_required"
-                    report.message = "打开详情时触发登录拦截，已立即中止"
+                    report.message = "搜索滚动触发登录拦截，已立即中止"
                     return report
-
-                if detail_res.get("hitRisk"):
+                if step_res.get("hitRisk"):
                     report.status = "risk_blocked"
                     report.risk_detected = True
                     report.risk_code = "DOM_RISK_MARKER"
-                    report.message = f"详情页检测到风控提示: {detail_res['hitRisk']}"
+                    report.message = f"搜索滚动检测到风控提示: {step_res['hitRisk']}"
                     return report
-
-                if await _ingest_captured_items(
-                    detail_res.get("captured", []),
-                    keyword=keyword,
-                    note_id=note_id,
-                    xsec_token=card_xsec_token,
-                    cfg=cfg,
-                    report=report,
-                ):
-                    return report
-
-                html = detail_res.get("html")
-                if html:
-                    html_res = await ingest_xhs_payload(
-                        html,
-                        payload_type="note_html",
-                        note_id=note_id,
-                        xsec_token=card_xsec_token,
-                        source_keyword=keyword,
-                        save_option=cfg.save_option,
-                        enable_comments=cfg.enable_comments,
-                        enable_sub_comments=cfg.enable_sub_comments,
-                        enable_media=cfg.enable_media,
-                        persist=True,
-                    )
-                    if html_res.risk_detected:
-                        report.status = "risk_blocked"
-                        report.risk_detected = True
-                        report.risk_code = html_res.risk_code
-                        report.message = html_res.risk_reason or "详情页 HTML 触发风控检测"
-                        return report
-                    report.notes_saved += html_res.notes_saved
-                    for nid in html_res.note_ids:
-                        if nid not in report.note_ids:
-                            report.note_ids.append(nid)
+                cards = step_res.get("cards", [])
 
         report.message = (
             f"采集完成：共浏览 {report.notes_visited} 条笔记，"

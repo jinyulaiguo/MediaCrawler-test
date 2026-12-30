@@ -259,7 +259,11 @@ async def run_appstore_agent(cfg: AppStoreAgentConfig) -> AppStoreAgentReport:
                     break
                 source_keyword_var.set(kw)
                 report.keywords_processed += 1
-                apps = await _search_apps(client, kw, country, cfg.max_apps_per_keyword)
+                effective_max_apps = max(
+                    cfg.max_apps_per_keyword,
+                    min(25, (cfg.max_notes + 49) // 50),
+                )
+                apps = await _search_apps(client, kw, country, effective_max_apps)
                 utils.logger.info(f"[appstore.api] 关键词 '{kw}' 匹配到 {len(apps)} 个 App")
                 for app_meta in apps:
                     if report.reviews_saved >= cfg.max_notes:
