@@ -28,12 +28,6 @@ const SAVE_LABELS: Record<string, string> = {
   mongodb: 'MongoDB',
 }
 
-const LOGIN_LABELS: Record<string, string> = {
-  qrcode: '扫码登录',
-  phone: '手机登录',
-  cookie: 'Cookie 登录',
-}
-
 const XHS_FILTER_DEFS: {
   key: 'xhs_sort_type' | 'xhs_note_type' | 'xhs_publish_time' | 'xhs_search_scope' | 'xhs_location'
   label: string
@@ -423,7 +417,6 @@ export function CrawlerConfigPanel() {
     `采集 ${config.max_notes_count || 20} 条`,
     `间隔 ${currentDelayMin}-${currentDelayMax}s`,
     `${SAVE_LABELS[config.save_option] || config.save_option.toUpperCase()} 保存`,
-    LOGIN_LABELS[config.login_type] || config.login_type,
     commentSummary,
     config.enable_media ? '下载媒体' : '不下载媒体',
     ...(activeXhsFilterLabels.length > 0 ? [`小红书筛选:${activeXhsFilterLabels.join('/')}`] : []),
@@ -456,41 +449,16 @@ export function CrawlerConfigPanel() {
             })}
           </div>
 
-          {isDualEngine ? (
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle">
-              {[
-                { value: 'native', label: '原生引擎' },
-                { value: 'ego_lite', label: 'ego-lite 混合' },
-              ].map((eng) => {
-                const active = effectiveEngine === eng.value
-                return (
-                  <button
-                    key={eng.value}
-                    type="button"
-                    onClick={() => updateConfig({ engine: eng.value as 'native' | 'ego_lite' })}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-cyber-bg-panel text-cyber-neon-cyan shadow-sm'
-                        : 'text-cyber-text-secondary hover:text-cyber-text-primary'
-                    }`}
-                  >
-                    {eng.label}
-                  </button>
-                )
-              })}
-            </div>
-          ) : (
-            <span
-              className="inline-flex items-center px-2.5 py-1 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle text-xs font-medium text-cyber-neon-cyan select-none"
-              title="当前平台已锁定默认采集引擎"
-            >
-              {effectiveEngine === 'api'
-                ? 'API 直连'
-                : effectiveEngine === 'ego_lite'
-                  ? 'ego-lite 混合'
-                  : '原生引擎'}
-            </span>
-          )}
+          <span
+            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle text-xs font-medium text-cyber-neon-cyan select-none"
+            title="当前平台采集模式"
+          >
+            {effectiveEngine === 'api'
+              ? 'API 直连'
+              : effectiveEngine === 'ego_lite'
+                ? 'ego-lite 混合'
+                : '原生引擎'}
+          </span>
         </div>
 
         {config.crawler_type === 'search' && keywords.length > 0 && (
@@ -620,26 +588,6 @@ export function CrawlerConfigPanel() {
                 {(options?.save_options || []).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-[11px] text-cyber-text-secondary">{t('field.loginMethod')}</Label>
-            <Select
-              value={config.login_type}
-              onValueChange={(value) => updateConfig({ login_type: value })}
-              disabled={isDisabled}
-            >
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(options?.login_types || []).map((type) => (
-                  <SelectItem key={type.value} value={type.value}>
-                    {type.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1321,19 +1269,6 @@ export function CrawlerConfigPanel() {
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-          )}
-
-          {config.login_type === 'cookie' && (
-            <div className="space-y-1 md:col-span-4">
-              <Label className="text-[11px] text-cyber-text-secondary">{t('field.cookies')}</Label>
-              <Input
-                value={config.cookies}
-                onChange={(e) => updateConfig({ cookies: e.target.value })}
-                disabled={isDisabled}
-                placeholder={t('field.cookiesPlaceholder')}
-                className="h-8 text-xs font-mono"
-              />
             </div>
           )}
 
