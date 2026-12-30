@@ -274,7 +274,7 @@ async def run_xianyu_ego_agent(cfg: XianyuEgoAgentConfig) -> XianyuEgoAgentRepor
                 tok = source_keyword_var.set(keyword)
                 try:
                     writer = AsyncFileWriter(platform="xianyu", crawler_type="search")
-                    existing_ids = writer.get_existing_raw_ids(effective_save, "contents")
+                    existing_ids = writer.get_all_existing_raw_ids("contents")
                 finally:
                     source_keyword_var.reset(tok)
 

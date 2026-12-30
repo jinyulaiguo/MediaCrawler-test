@@ -119,3 +119,34 @@ def test_ego_agent_skips_existing_note_ids_without_clicking(tmp_path: Path, monk
         asyncio.run(_run())
     finally:
         source_keyword_var.reset(tok)
+
+
+def test_crawl_time_stamp_and_cross_file_historical_dedup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(config, "SAVE_DATA_PATH", str(tmp_path), raising=False)
+    tok = source_keyword_var.set("AI")
+    try:
+        writer = AsyncFileWriter(platform="boss", crawler_type="search")
+        asyncio.run(writer.write_to_jsonl({"job_id": "job_today", "title": "A"}, "contents"))
+
+        jsonl_path = Path(writer._get_file_path("jsonl", "contents"))
+        rec = json.loads(jsonl_path.read_text(encoding="utf-8").strip())
+        assert "crawl_date" in rec and len(rec["crawl_date"]) == 10
+        assert "crawl_time" in rec and len(rec["crawl_time"]) == 19
+
+        # Simulate another day & another keyword file in jsonl and json
+        old_file = tmp_path / "boss" / "jsonl" / "search_大模型_contents_2026-12-20.jsonl"
+        old_file.write_text(json.dumps({"job_id": "job_old_kw"}) + "\n", encoding="utf-8")
+
+        json_dir = tmp_path / "boss" / "json"
+        json_dir.mkdir(parents=True, exist_ok=True)
+        (json_dir / "search_算法_contents_2026-12-19.json").write_text(
+            json.dumps([{"job_id": "job_old_json"}]), encoding="utf-8"
+        )
+
+        # Switch to a brand new keyword and verify all historical IDs are detected
+        source_keyword_var.set("新关键词")
+        new_writer = AsyncFileWriter(platform="boss", crawler_type="search")
+        all_ids = new_writer.get_all_existing_raw_ids("contents")
+        assert {"job_today", "job_old_kw", "job_old_json"}.issubset(all_ids)
+    finally:
+        source_keyword_var.reset(tok)

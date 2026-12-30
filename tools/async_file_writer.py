@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import re
+from datetime import datetime
 from typing import Dict, List, Optional, Set
 import aiofiles
 import config
@@ -132,6 +133,37 @@ class AsyncFileWriter:
             tagged = set()
         return {entry.split(":", 1)[1] for entry in tagged if ":" in entry}
 
+    def get_all_existing_raw_ids(self, item_type: str = "contents") -> Set[str]:
+        """Return bare IDs across all historical dates, keywords, and file formats for this platform."""
+        platform_root = pathlib.Path(
+            f"{config.SAVE_DATA_PATH}/{self.platform}" if config.SAVE_DATA_PATH else f"data/{self.platform}"
+        )
+        if not platform_root.exists():
+            return set()
+
+        readers = {
+            "jsonl": self._read_jsonl_ids,
+            "json": self._read_json_ids,
+            "csv": self._read_csv_ids,
+        }
+        tagged: Set[str] = set()
+        for ext, reader in readers.items():
+            subdir = platform_root / ext
+            if not subdir.is_dir():
+                continue
+            for file_path in subdir.glob(f"*_{item_type}_*.{ext}"):
+                tagged.update(reader(str(file_path)))
+        return {entry.split(":", 1)[1] for entry in tagged if ":" in entry}
+
+    @staticmethod
+    def _stamp_crawl_time(item: Dict) -> Dict:
+        """Attach readable crawl_date and crawl_time if not already present."""
+        stamped = dict(item)
+        now = datetime.now()
+        stamped.setdefault("crawl_date", now.strftime("%Y-%m-%d"))
+        stamped.setdefault("crawl_time", now.strftime("%Y-%m-%d %H:%M:%S"))
+        return stamped
+
     @staticmethod
     def _sanitize_topic(keyword: str) -> str:
         """将搜索主题清洗为安全的文件名片段。"""
@@ -153,6 +185,7 @@ class AsyncFileWriter:
         return f"{base_path}/{file_name}"
 
     async def write_to_csv(self, item: Dict, item_type: str):
+        item = self._stamp_crawl_time(item)
         file_path = self._get_file_path('csv', item_type)
         item_id = self._extract_item_id(item)
         async with self.lock:
@@ -196,6 +229,7 @@ class AsyncFileWriter:
                 known.add(item_id)
 
     async def write_to_jsonl(self, item: Dict, item_type: str):
+        item = self._stamp_crawl_time(item)
         file_path = self._get_file_path('jsonl', item_type)
         item_id = self._extract_item_id(item)
         async with self.lock:
@@ -234,6 +268,7 @@ class AsyncFileWriter:
                 known.add(item_id)
 
     async def write_single_item_to_json(self, item: Dict, item_type: str):
+        item = self._stamp_crawl_time(item)
         file_path = self._get_file_path('json', item_type)
         item_id = self._extract_item_id(item)
         async with self.lock:
