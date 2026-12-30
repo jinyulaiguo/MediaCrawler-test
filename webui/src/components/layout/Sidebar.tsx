@@ -19,6 +19,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   boss: 'BOSS直聘',
   x: 'X',
   reddit: 'Reddit',
+  appstore: 'App Store',
 }
 
 const MORE_PLATFORMS = new Set(['ks', 'bili', 'wb', 'tieba', 'zhihu'])

@@ -52,6 +52,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   boss: 'BOSS直聘 (boss)',
   x: 'X (Twitter)',
   reddit: 'Reddit',
+  appstore: 'App Store',
 }
 
 export function DataExplorer() {

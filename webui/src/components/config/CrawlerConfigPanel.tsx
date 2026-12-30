@@ -325,7 +325,7 @@ export function CrawlerConfigPanel() {
     selectedPlatform === 'reddit'
   const hasUnsupportedEgoLite =
     config.engine === 'ego_lite' &&
-    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit'].includes(selectedPlatform)
+    !['xhs', 'dy', 'xy', 'boss', 'x', 'reddit', 'appstore'].includes(selectedPlatform)
 
   const keywords = config.keywords
     ? config.keywords.split(',').map((k) => k.trim()).filter(Boolean)
@@ -369,6 +369,9 @@ export function CrawlerConfigPanel() {
       if (keywordDraft.trim()) {
         setKeywordDraft('')
       }
+    } else if (config.crawler_type === 'detail' && !(config.specified_ids || '').trim()) {
+      toast.warning('请先输入目标 ID 或链接')
+      return
     }
     startCrawler(nextConfig)
   }
@@ -502,7 +505,11 @@ export function CrawlerConfigPanel() {
             value={config.specified_ids}
             onChange={(e) => updateConfig({ specified_ids: e.target.value })}
             disabled={isDisabled}
-            placeholder={t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))}
+            placeholder={
+              selectedPlatform === 'appstore'
+                ? '输入 App ID 或 App Store 链接（多个用逗号分隔，如 1232780281）'
+                : t(`field.specifiedIdsPlaceholder.${config.platform}`, t('field.specifiedIdsPlaceholder.default'))
+            }
             className="h-10 text-sm font-mono flex-1 bg-cyber-bg-primary border-cyber-border-DEFAULT"
           />
         )}
@@ -983,6 +990,85 @@ export function CrawlerConfigPanel() {
                   disabled={isDisabled}
                   className="h-8 text-xs"
                 />
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform === 'appstore' && (
+            <div className="md:col-span-4 pt-2 border-t border-cyber-border-subtle/60 grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">App Store · 国家/地区</Label>
+                <Select
+                  value={config.appstore_country || 'us'}
+                  onValueChange={(value) => updateConfig({ appstore_country: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="us">美国 (US)</SelectItem>
+                    <SelectItem value="cn">中国大陆 (CN)</SelectItem>
+                    <SelectItem value="gb">英国 (GB)</SelectItem>
+                    <SelectItem value="jp">日本 (JP)</SelectItem>
+                    <SelectItem value="tw">中国台湾 (TW)</SelectItem>
+                    <SelectItem value="hk">中国香港 (HK)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">App Store · 星级筛选</Label>
+                <Select
+                  value={config.appstore_rating || '1_3'}
+                  onValueChange={(value) => updateConfig({ appstore_rating: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1_3">1–3 星差评 (推荐)</SelectItem>
+                    <SelectItem value="1_2">1–2 星极差评</SelectItem>
+                    <SelectItem value="1">仅 1 星差评</SelectItem>
+                    <SelectItem value="all">全部星级 (1–5 星)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">App Store · 排序方式</Label>
+                <Select
+                  value={config.appstore_sort || 'mostrecent'}
+                  onValueChange={(value) => updateConfig({ appstore_sort: value })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="mostrecent">最新评论 (Most Recent)</SelectItem>
+                    <SelectItem value="mosthelpful">最有帮助 (Most Helpful)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-cyber-text-secondary">App Store · 短评过滤</Label>
+                <Select
+                  value={String(config.appstore_min_len ?? 10)}
+                  onValueChange={(value) => updateConfig({ appstore_min_len: Number(value) })}
+                  disabled={isDisabled}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">过滤短评 (&gt;= 10 字符)</SelectItem>
+                    <SelectItem value="25">仅保留详尽反馈 (&gt;= 25 字符)</SelectItem>
+                    <SelectItem value="0">不过滤长度</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           )}

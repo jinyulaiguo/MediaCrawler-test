@@ -164,6 +164,7 @@ async def get_platforms():
             {"value": "boss", "label": "Boss Zhipin", "icon": "briefcase"},
             {"value": "x", "label": "X (Twitter)", "icon": "twitter"},
             {"value": "reddit", "label": "Reddit", "icon": "globe"},
+            {"value": "appstore", "label": "App Store", "icon": "smartphone"},
         ]
     }
 

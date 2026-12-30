@@ -37,6 +37,7 @@ class PlatformEnum(str, Enum):
     BOSS = "boss"
     X = "x"
     REDDIT = "reddit"
+    APPSTORE = "appstore"
 
 
 class LoginTypeEnum(str, Enum):
@@ -119,6 +120,10 @@ class CrawlerStartRequest(BaseModel):
     reddit_sort: str = "relevance"
     reddit_time_range: str = "all"
     reddit_subreddit: str = ""
+    appstore_country: str = "us"
+    appstore_rating: str = "1_3"
+    appstore_sort: str = "mostrecent"
+    appstore_min_len: int = 10
 
     def resolved_platforms(self) -> List[PlatformEnum]:
         """Return deduplicated ordered platform list."""

@@ -105,6 +105,10 @@ const defaultConfig: CrawlerConfig = {
   reddit_sort: 'relevance',
   reddit_time_range: 'all',
   reddit_subreddit: '',
+  appstore_country: 'us',
+  appstore_rating: '1_3',
+  appstore_sort: 'mostrecent',
+  appstore_min_len: 10,
 }
 
 export const useCrawlerStore = create<CrawlerState>((set, get) => ({

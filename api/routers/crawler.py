@@ -32,6 +32,8 @@ async def start_crawler(request: CrawlerStartRequest):
         raise HTTPException(status_code=400, detail="一次只能配置并提交一个平台")
     if request.crawler_type.value == "search" and not (request.keywords or "").strip():
         raise HTTPException(status_code=400, detail="至少需要提供一个搜索关键词")
+    if request.crawler_type.value == "detail" and not (request.specified_ids or "").strip():
+        raise HTTPException(status_code=400, detail="详情模式至少需要提供一个目标 ID 或链接")
     tasks = await crawler_manager.submit_tasks(request)
     if not tasks:
         raise HTTPException(status_code=500, detail="Failed to submit crawler tasks")

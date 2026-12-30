@@ -20,6 +20,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   boss: 'BOSS直聘',
   x: 'X',
   reddit: 'Reddit',
+  appstore: 'App Store',
 }
 
 const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {

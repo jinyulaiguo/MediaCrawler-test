@@ -44,6 +44,10 @@ export interface CrawlerConfig {
   reddit_sort?: string
   reddit_time_range?: string
   reddit_subreddit?: string
+  appstore_country?: string
+  appstore_rating?: string
+  appstore_sort?: string
+  appstore_min_len?: number
 }
 
 export interface CrawlerStatus {

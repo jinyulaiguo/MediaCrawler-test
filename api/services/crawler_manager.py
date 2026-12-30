@@ -41,6 +41,9 @@ ONLY_EGO_LITE_PLATFORMS = {
     PlatformEnum.X.value,
     PlatformEnum.REDDIT.value,
 }
+DIRECT_API_PLATFORMS = {
+    PlatformEnum.APPSTORE.value,
+}
 
 
 class CrawlerManager:
@@ -221,26 +224,27 @@ class CrawlerManager:
                 continue
 
             cfg = CrawlerStartRequest.model_validate(task["config"])
-            if platform in ONLY_EGO_LITE_PLATFORMS and cfg.engine != EngineEnum.EGO_LITE:
-                msg = f"平台 {platform} 仅支持 ego-lite 引擎，请切换为 ego-lite 后重试"
-                self.task_store.update_task(
-                    next_id,
-                    status="failed",
-                    finished_at=datetime.now().isoformat(),
-                    error_message=msg,
-                )
-                await self._emit_log(msg, level="error", task_id=next_id, platform=platform)
-                continue
-            if cfg.engine == EngineEnum.EGO_LITE and platform not in SUPPORTED_EGO_LITE_PLATFORMS:
-                msg = f"平台 {platform} 的 ego-lite 适配器正在排期开发中，暂请使用原生引擎或小红书 ego-lite"
-                self.task_store.update_task(
-                    next_id,
-                    status="failed",
-                    finished_at=datetime.now().isoformat(),
-                    error_message=msg,
-                )
-                await self._emit_log(msg, level="error", task_id=next_id, platform=platform)
-                continue
+            if platform not in DIRECT_API_PLATFORMS:
+                if platform in ONLY_EGO_LITE_PLATFORMS and cfg.engine != EngineEnum.EGO_LITE:
+                    msg = f"平台 {platform} 仅支持 ego-lite 引擎，请切换为 ego-lite 后重试"
+                    self.task_store.update_task(
+                        next_id,
+                        status="failed",
+                        finished_at=datetime.now().isoformat(),
+                        error_message=msg,
+                    )
+                    await self._emit_log(msg, level="error", task_id=next_id, platform=platform)
+                    continue
+                if cfg.engine == EngineEnum.EGO_LITE and platform not in SUPPORTED_EGO_LITE_PLATFORMS:
+                    msg = f"平台 {platform} 的 ego-lite 适配器正在排期开发中，暂请使用原生引擎或小红书 ego-lite"
+                    self.task_store.update_task(
+                        next_id,
+                        status="failed",
+                        finished_at=datetime.now().isoformat(),
+                        error_message=msg,
+                    )
+                    await self._emit_log(msg, level="error", task_id=next_id, platform=platform)
+                    continue
 
             cmd = self._build_command(cfg, platform)
             await self._emit_log(
@@ -423,6 +427,34 @@ class CrawlerManager:
         }
 
     def _build_command(self, config: CrawlerStartRequest, platform: str) -> List[str]:
+        if platform == PlatformEnum.APPSTORE.value:
+            mode = "detail" if config.crawler_type.value == "detail" else "search"
+            cmd = [
+                "uv",
+                "run",
+                "python",
+                "run_appstore_agent.py",
+                "--mode",
+                mode,
+                "--save-option",
+                config.save_option.value,
+                "--country",
+                config.appstore_country or "us",
+                "--rating",
+                config.appstore_rating or "1_3",
+                "--sort-by",
+                config.appstore_sort or "mostrecent",
+                "--min-len",
+                str(max(0, int(config.appstore_min_len or 0))),
+            ]
+            if mode == "detail":
+                cmd.extend(["--specified-ids", config.specified_ids or ""])
+            else:
+                cmd.extend(["--keywords", config.keywords or ""])
+            if config.max_notes_count is not None:
+                cmd.extend(["--max-notes", str(config.max_notes_count)])
+            return cmd
+
         if config.engine == EngineEnum.EGO_LITE and platform in SUPPORTED_EGO_LITE_PLATFORMS:
             script_map = {
                 PlatformEnum.XHS.value: "run_xhs_ego_agent.py",

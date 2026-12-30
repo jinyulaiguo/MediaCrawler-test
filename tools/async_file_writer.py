@@ -31,6 +31,7 @@ from tools.words import AsyncWordCloudGenerator
 from var import source_keyword_var
 
 _PRIMARY_ID_KEYS = (
+    "review_id",
     "comment_id",
     "note_id",
     "aweme_id",
