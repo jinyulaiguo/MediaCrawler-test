@@ -119,7 +119,8 @@ async def test_run_appstore_agent_filters_and_dedups(tmp_path, monkeypatch):
         rating_filter="1_3",
         min_content_len=10,
         max_notes=10,
-        request_delay_sec=0.0,
+        min_delay_sec=0.0,
+        max_delay_sec=0.0,
     )
     report1 = await run_appstore_agent(cfg)
     assert report1.status == "completed"

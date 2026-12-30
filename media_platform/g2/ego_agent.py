@@ -35,6 +35,8 @@ class G2EgoAgentConfig:
     sort_by: str = "most_recent"  # "most_recent" | "most_helpful" | "g2_default"
     min_content_len: int = 10
     max_notes: int = 20
+    min_delay_sec: float = 2.0
+    max_delay_sec: float = 5.0
     space_name: str = "g2-ego-agent"
     save_option: str = "jsonl"
 
@@ -107,6 +109,8 @@ def _build_collect_script(
     targets: List[Dict[str, str]],
     ratings: List[int],
     sort_by: str,
+    min_delay_sec: float = 2.0,
+    max_delay_sec: float = 5.0,
 ) -> str:
     payload = json.dumps(
         {
@@ -114,6 +118,8 @@ def _build_collect_script(
             "targets": targets,
             "ratings": ratings,
             "sortBy": sort_by,
+            "minDelayMs": int(max(0.2, min_delay_sec) * 1000),
+            "maxDelayMs": int(max(min_delay_sec, max_delay_sec, 0.3) * 1000),
         },
         ensure_ascii=False,
     )
@@ -121,6 +127,9 @@ def _build_collect_script(
 const cfg = {payload};
 const task = await createTaskSpace(cfg.spaceName);
 const page = task.page("p1");
+const randWait = () => page.waitForTimeout(
+  Math.floor(cfg.minDelayMs + Math.random() * Math.max(0, cfg.maxDelayMs - cfg.minDelayMs))
+);
 
 function buildReviewUrl(slug) {{
   const params = new URLSearchParams();
@@ -147,7 +156,7 @@ try {{
     }} catch (e) {{
       // Continue when navigation commits in interactive state
     }}
-    await page.waitForTimeout(3200);
+    await randWait();
 
     const res = await page.evaluate((ctx) => {{
       const {{ slug, sourceKey, pageUrl }} = ctx;
@@ -293,6 +302,8 @@ async def run_g2_ego_agent(cfg: G2EgoAgentConfig) -> G2EgoAgentReport:
         targets=targets,
         ratings=ratings,
         sort_by=cfg.sort_by or "most_recent",
+        min_delay_sec=cfg.min_delay_sec,
+        max_delay_sec=cfg.max_delay_sec,
     )
     raw_res = await _run_ego_nodejs(script)
     if raw_res.get("status") == "risk_blocked":

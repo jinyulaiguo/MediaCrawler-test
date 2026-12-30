@@ -128,11 +128,15 @@ def test_crawler_manager_builds_g2_commands(tmp_path):
         g2_sort="most_helpful",
         g2_min_len=25,
         max_notes_count=15,
+        min_delay_sec=6.0,
+        max_delay_sec=12.0,
     )
     cmd_search = mgr._build_command(search_req, "g2")
     assert "run_g2_ego_agent.py" in cmd_search
     assert "--mode" in cmd_search and "search" in cmd_search
     assert "--rating" in cmd_search and "1_2" in cmd_search
+    assert "--min-delay" in cmd_search and "6.0" in cmd_search
+    assert "--max-delay" in cmd_search and "12.0" in cmd_search
 
     detail_req = CrawlerStartRequest(
         platform=PlatformEnum.G2,

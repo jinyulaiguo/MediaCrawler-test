@@ -39,6 +39,8 @@ class CwsEgoAgentConfig:
     max_apps_per_keyword: int = 3
     max_notes: int = 30
     max_load_more: int = 6
+    min_delay_sec: float = 1.5
+    max_delay_sec: float = 3.5
     space_name: str = "cws-ego-agent"
     save_option: str = "jsonl"
 
@@ -109,6 +111,8 @@ def _build_collect_script(
     max_apps: int,
     max_load_more: int,
     target_reviews_per_app: int,
+    min_delay_sec: float = 1.5,
+    max_delay_sec: float = 3.5,
 ) -> str:
     payload = json.dumps(
         {
@@ -121,6 +125,8 @@ def _build_collect_script(
             "maxApps": max_apps,
             "maxLoadMore": max_load_more,
             "targetReviews": target_reviews_per_app,
+            "minDelayMs": int(max(0.2, min_delay_sec) * 1000),
+            "maxDelayMs": int(max(min_delay_sec, max_delay_sec, 0.3) * 1000),
         },
         ensure_ascii=False,
     )
@@ -128,6 +134,9 @@ def _build_collect_script(
 const cfg = {payload};
 const task = await createTaskSpace(cfg.spaceName);
 const page = task.page("p1");
+const randWait = () => page.waitForTimeout(
+  Math.floor(cfg.minDelayMs + Math.random() * Math.max(0, cfg.maxDelayMs - cfg.minDelayMs))
+);
 
 async function extractExtReviews(extId, sourceKey) {{
   const url = `https://chromewebstore.google.com/detail/${{extId}}/reviews?hl=${{encodeURIComponent(cfg.lang || "en")}}`;
@@ -161,7 +170,7 @@ async function extractExtReviews(extId, sourceKey) {{
       return true;
     }});
     if (!clicked) break;
-    await page.waitForTimeout(1600);
+    await randWait();
   }}
 
   return await page.evaluate((id, sKey, pageUrl) => {{
@@ -294,6 +303,8 @@ async def run_cws_ego_agent(cfg: CwsEgoAgentConfig) -> CwsEgoAgentReport:
         max_apps=max(1, cfg.max_apps_per_keyword),
         max_load_more=max(1, cfg.max_load_more),
         target_reviews_per_app=target_per_app,
+        min_delay_sec=cfg.min_delay_sec,
+        max_delay_sec=cfg.max_delay_sec,
     )
     raw_res = await _run_ego_nodejs(script)
     apps = raw_res.get("apps") or []

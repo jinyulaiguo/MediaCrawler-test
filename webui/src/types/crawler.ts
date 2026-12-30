@@ -14,6 +14,9 @@ export interface CrawlerConfig {
   save_option: string
   cookies: string
   headless: boolean
+  max_notes_count?: number
+  min_delay_sec?: number
+  max_delay_sec?: number
   xhs_sort_type?: string
   xhs_note_type?: string
   xhs_publish_time?: string

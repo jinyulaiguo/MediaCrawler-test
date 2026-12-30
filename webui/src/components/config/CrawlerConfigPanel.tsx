@@ -403,12 +403,25 @@ export function CrawlerConfigPanel() {
         }).filter((v): v is string => Boolean(v))
       : []
 
+  const DELAY_PRESETS = [
+    { key: 'fast', label: '极速 (0.5–1.5s)', min: 0.5, max: 1.5 },
+    { key: 'balanced', label: '均衡防风控 (3–8s)', min: 3, max: 8 },
+    { key: 'steady', label: '稳健低频 (6–12s)', min: 6, max: 12 },
+    { key: 'slow', label: '超稳慢速 (10–20s)', min: 10, max: 20 },
+  ]
+  const currentDelayMin = config.min_delay_sec ?? 3
+  const currentDelayMax = config.max_delay_sec ?? 8
+  const currentDelayPreset =
+    DELAY_PRESETS.find((p) => p.min === currentDelayMin && p.max === currentDelayMax)?.key || 'balanced'
+
   const summaryParts = [
     effectiveEngine === 'api'
       ? 'API 直连'
       : effectiveEngine === 'ego_lite'
         ? 'ego-lite 混合'
         : '原生引擎',
+    `采集 ${config.max_notes_count || 20} 条`,
+    `间隔 ${currentDelayMin}-${currentDelayMax}s`,
     `${SAVE_LABELS[config.save_option] || config.save_option.toUpperCase()} 保存`,
     LOGIN_LABELS[config.login_type] || config.login_type,
     commentSummary,
@@ -634,15 +647,44 @@ export function CrawlerConfigPanel() {
           </div>
 
           <div className="space-y-1">
-            <Label className="text-[11px] text-cyber-text-secondary">{t('field.startPage')}</Label>
+            <Label className="text-[11px] text-cyber-text-secondary">采集数量 (条)</Label>
             <Input
               type="number"
               min={1}
-              value={config.start_page}
-              onChange={(e) => updateConfig({ start_page: parseInt(e.target.value) || 1 })}
+              max={500}
+              value={config.max_notes_count ?? 20}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10)
+                updateConfig({
+                  max_notes_count: Number.isFinite(parsed) ? Math.min(500, Math.max(1, parsed)) : 20,
+                })
+              }}
               disabled={isDisabled}
               className="h-8 text-xs"
             />
+          </div>
+
+          <div className="space-y-1">
+            <Label className="text-[11px] text-cyber-text-secondary">采集间隔</Label>
+            <Select
+              value={currentDelayPreset}
+              onValueChange={(value) => {
+                const preset = DELAY_PRESETS.find((p) => p.key === value) || DELAY_PRESETS[1]
+                updateConfig({ min_delay_sec: preset.min, max_delay_sec: preset.max })
+              }}
+              disabled={isDisabled}
+            >
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DELAY_PRESETS.map((p) => (
+                  <SelectItem key={p.key} value={p.key}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 md:pt-5">

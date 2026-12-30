@@ -30,6 +30,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="排序方式",
     )
     parser.add_argument("--min-len", type=int, default=10, help="最小文本字符数过滤（默认 10）")
+    parser.add_argument("--min-delay", type=float, default=2.0, help="最小随机间隔秒数")
+    parser.add_argument("--max-delay", type=float, default=5.0, help="最大随机间隔秒数")
     parser.add_argument("--space-name", default="g2-ego-agent", help="ego-browser TaskSpace 名称")
     parser.add_argument(
         "--save-option",
@@ -55,6 +57,8 @@ async def _run(args: argparse.Namespace) -> int:
         sort_by=args.sort_by,
         min_content_len=max(0, args.min_len),
         max_notes=max(1, args.max_notes),
+        min_delay_sec=max(0.2, args.min_delay),
+        max_delay_sec=max(args.min_delay, args.max_delay),
         space_name=args.space_name,
         save_option=effective_save,
     )

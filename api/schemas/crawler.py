@@ -92,6 +92,8 @@ class CrawlerStartRequest(BaseModel):
     headless: bool = False
     max_notes_count: Optional[int] = Field(default=None, ge=1, le=MAX_API_LIMIT_COUNT)
     max_comments_count: Optional[int] = Field(default=None, ge=1, le=MAX_API_LIMIT_COUNT)
+    min_delay_sec: Optional[float] = Field(default=None, ge=0.0, le=60.0)
+    max_delay_sec: Optional[float] = Field(default=None, ge=0.0, le=120.0)
     xhs_sort_type: str = "general"
     xhs_note_type: str = "all"
     xhs_publish_time: str = "all"

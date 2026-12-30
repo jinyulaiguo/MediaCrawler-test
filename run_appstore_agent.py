@@ -27,6 +27,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rating", default="1_3", choices=["1_3", "1_2", "1", "all"], help="星级过滤: 1_3|1_2|1|all")
     parser.add_argument("--sort-by", default="mostrecent", choices=["mostrecent", "mosthelpful"], help="排序方式")
     parser.add_argument("--min-len", type=int, default=10, help="最小评论字符数过滤（默认 10，0 表示不过滤）")
+    parser.add_argument("--min-delay", type=float, default=0.3, help="最小随机间隔秒数")
+    parser.add_argument("--max-delay", type=float, default=1.0, help="最大随机间隔秒数")
     parser.add_argument(
         "--save-option",
         default=None,
@@ -53,6 +55,8 @@ async def _run(args: argparse.Namespace) -> int:
         min_content_len=max(0, args.min_len),
         max_apps_per_keyword=max(1, args.max_apps),
         max_notes=max(1, args.max_notes),
+        min_delay_sec=max(0.0, args.min_delay),
+        max_delay_sec=max(args.min_delay, args.max_delay),
         save_option=effective_save,
     )
     report = await run_appstore_agent(cfg)

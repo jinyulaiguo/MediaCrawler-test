@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict, dataclass, field
+import random
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -44,7 +45,8 @@ class AppStoreAgentConfig:
     max_notes: int = 50
     max_pages_per_app: int = 10
     save_option: str = "jsonl"
-    request_delay_sec: float = 0.3
+    min_delay_sec: float = 0.3
+    max_delay_sec: float = 1.0
 
 
 @dataclass
@@ -219,8 +221,11 @@ async def _collect_for_app(
             report.reviews_saved += 1
             report.review_ids.append(rid)
 
-        if cfg.request_delay_sec > 0 and page < max_pages and report.reviews_saved < cfg.max_notes:
-            await asyncio.sleep(cfg.request_delay_sec)
+        if page < max_pages and report.reviews_saved < cfg.max_notes:
+            lo = max(0.0, cfg.min_delay_sec)
+            hi = max(lo, cfg.max_delay_sec)
+            if hi > 0:
+                await asyncio.sleep(random.uniform(lo, hi))
 
 
 async def run_appstore_agent(cfg: AppStoreAgentConfig) -> AppStoreAgentReport:

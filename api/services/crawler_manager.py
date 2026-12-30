@@ -430,6 +430,14 @@ class CrawlerManager:
             "running_platforms": running_platforms,
         }
 
+    @staticmethod
+    def _append_delay_args(cmd: List[str], config: CrawlerStartRequest) -> List[str]:
+        if config.min_delay_sec is not None:
+            cmd.extend(["--min-delay", str(config.min_delay_sec)])
+        if config.max_delay_sec is not None:
+            cmd.extend(["--max-delay", str(config.max_delay_sec)])
+        return cmd
+
     def _build_command(self, config: CrawlerStartRequest, platform: str) -> List[str]:
         if platform == PlatformEnum.APPSTORE.value:
             mode = "detail" if config.crawler_type.value == "detail" else "search"
@@ -457,7 +465,7 @@ class CrawlerManager:
                 cmd.extend(["--keywords", config.keywords or ""])
             if config.max_notes_count is not None:
                 cmd.extend(["--max-notes", str(config.max_notes_count)])
-            return cmd
+            return self._append_delay_args(cmd, config)
 
         if config.engine == EngineEnum.EGO_LITE and platform in SUPPORTED_EGO_LITE_PLATFORMS:
             script_map = {
@@ -495,7 +503,7 @@ class CrawlerManager:
                     cmd.extend(["--keywords", config.keywords or ""])
                 if config.max_notes_count is not None:
                     cmd.extend(["--max-notes", str(config.max_notes_count)])
-                return cmd
+                return self._append_delay_args(cmd, config)
             if platform == PlatformEnum.CWS.value:
                 mode = "detail" if config.crawler_type.value == "detail" else "search"
                 cmd = [
@@ -522,7 +530,7 @@ class CrawlerManager:
                     cmd.extend(["--keywords", config.keywords or ""])
                 if config.max_notes_count is not None:
                     cmd.extend(["--max-notes", str(config.max_notes_count)])
-                return cmd
+                return self._append_delay_args(cmd, config)
             cmd = [
                 "uv",
                 "run",
@@ -533,6 +541,7 @@ class CrawlerManager:
                 "--save-option",
                 config.save_option.value,
             ]
+            self._append_delay_args(cmd, config)
             if config.max_notes_count is not None:
                 cmd.extend(["--max-notes", str(config.max_notes_count)])
             if platform == PlatformEnum.XIANYU.value:
